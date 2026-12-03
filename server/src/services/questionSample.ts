@@ -75,22 +75,22 @@ export async function sampleQuestionIdsAny(
  */
 export async function sampleLevelTopics(
   prisma: PrismaClient,
-  needs: { order: number; topicId: string; need: number }[]
+  needs: { levelId: string; topicId: string; need: number }[]
 ): Promise<Map<string, { ids: string[]; available: number }>> {
   const result = new Map<string, { ids: string[]; available: number }>();
   for (const row of needs) result.set(row.topicId, { ids: [], available: 0 });
-  const active = needs.filter((row) => row.need > 0 && row.topicId);
+  const active = needs.filter((row) => row.need > 0 && row.topicId && row.levelId);
   if (active.length === 0) return result;
 
-  const byOrder = new Map<number, string[]>();
+  const byLevel = new Map<string, string[]>();
   for (const row of needs) {
-    const list = byOrder.get(row.order) ?? [];
+    const list = byLevel.get(row.levelId) ?? [];
     list.push(row.topicId);
-    byOrder.set(row.order, list);
+    byLevel.set(row.levelId, list);
   }
   const bankMatch = Prisma.join(
-    [...byOrder.entries()].map(
-      ([order, ids]) => Prisma.sql`(l."order" = ${order} AND q.topic_id IN (${Prisma.join(ids)}))`
+    [...byLevel.entries()].map(
+      ([levelId, ids]) => Prisma.sql`(q.level_id = ${levelId} AND q.topic_id IN (${Prisma.join(ids)}))`
     ),
     " OR "
   );
@@ -99,10 +99,9 @@ export async function sampleLevelTopics(
     SELECT id, grp, rn, grp_count FROM (
       SELECT q.id AS id,
              q.topic_id AS grp,
-             row_number() OVER (PARTITION BY q.topic_id ORDER BY random()) AS rn,
-             count(*) OVER (PARTITION BY q.topic_id) AS grp_count
+             row_number() OVER (PARTITION BY q.level_id, q.topic_id ORDER BY random()) AS rn,
+             count(*) OVER (PARTITION BY q.level_id, q.topic_id) AS grp_count
       FROM "Question" q
-      INNER JOIN "Level" l ON l.id = q.level_id
       WHERE ${bankMatch}
     ) sampled
     WHERE rn <= ${maxNeed}
@@ -120,20 +119,20 @@ export async function sampleLevelTopics(
 
 export async function fillLevelTopics(
   prisma: PrismaClient,
-  needs: { order: number; topicId: string }[],
+  needs: { levelId: string; topicId: string }[],
   missing: number,
   exclude: string[]
 ): Promise<string[]> {
   if (missing <= 0 || needs.length === 0) return [];
-  const byOrder = new Map<number, string[]>();
+  const byLevel = new Map<string, string[]>();
   for (const row of needs) {
-    const list = byOrder.get(row.order) ?? [];
+    const list = byLevel.get(row.levelId) ?? [];
     list.push(row.topicId);
-    byOrder.set(row.order, list);
+    byLevel.set(row.levelId, list);
   }
   const bankMatch = Prisma.join(
-    [...byOrder.entries()].map(
-      ([order, ids]) => Prisma.sql`(l."order" = ${order} AND q.topic_id IN (${Prisma.join(ids)}))`
+    [...byLevel.entries()].map(
+      ([levelId, ids]) => Prisma.sql`(q.level_id = ${levelId} AND q.topic_id IN (${Prisma.join(ids)}))`
     ),
     " OR "
   );
@@ -141,7 +140,6 @@ export async function fillLevelTopics(
   const rows = await prisma.$queryRaw<{ id: string }[]>`
     SELECT q.id AS id
     FROM "Question" q
-    INNER JOIN "Level" l ON l.id = q.level_id
     WHERE (${bankMatch})
     ${excludeSql}
     ORDER BY random()

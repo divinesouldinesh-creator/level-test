@@ -10,6 +10,7 @@ import studentRoutes from "./routes/student.js";
 import settingsRoutes from "./routes/settings.js";
 import { prisma } from "./lib/prisma.js";
 import { ensureCareCallQuestions } from "./services/careCallPlan.js";
+import { startMonthlyFeeRollover } from "./services/monthlyFeeRollover.js";
 import { resolveUpload, syncUploadDirToStore } from "./services/storedUploads.js";
 
 const app = express();
@@ -136,6 +137,7 @@ void syncUploadDirToStore(uploadDir)
 
 app.listen(PORT, HOST, () => {
   console.log(`API listening on http://${HOST}:${PORT}`);
+  startMonthlyFeeRollover(prisma);
 });
 
 process.on("unhandledRejection", (reason) => {

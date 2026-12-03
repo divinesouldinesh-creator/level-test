@@ -8,7 +8,6 @@ import {
   sampleLevelTopics,
   type QuestionSampleFilter,
 } from "./questionSample.js";
-import { bankOrder } from "./sharedQuestionBank.js";
 
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
@@ -28,19 +27,15 @@ export async function pickQuestionsForTest(
   const warnings: string[] = [];
   const parts = await prisma.$queryRaw<
     {
-      level_order: number;
       question_count: number | null;
       topic_id: string | null;
       quota: number | null;
-      question_level_order: number | null;
       topic_name: string | null;
     }[]
   >`
-    SELECT l."order" AS level_order,
-           c.question_count AS question_count,
+    SELECT c.question_count AS question_count,
            p.topic_id AS topic_id,
            p.quota AS quota,
-           p.question_level_order AS question_level_order,
            t.name AS topic_name
     FROM "Level" l
     LEFT JOIN "LevelTestConfig" c ON c.level_id = l.id
@@ -72,9 +67,8 @@ export async function pickQuestionsForTest(
     counts.set(first, (counts.get(first) ?? 0) + (total - sum));
   }
 
-  const levelOrder = Number(parts[0].level_order);
   const needs = chapters.map((row) => ({
-    order: bankOrder(levelOrder, row.question_level_order),
+    levelId,
     topicId: row.topic_id as string,
     need: counts.get(row.topic_id as string) ?? 0,
   }));

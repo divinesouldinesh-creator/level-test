@@ -20,6 +20,7 @@ import careCallRoutes from "./teacherCareCalls.js";
 import { subjectIdsHidingTeacherMarks, topicIdsWithHiddenTeacherMarks } from "../services/teacherMarksVisibility.js";
 import { holidayNameForDate } from "../services/schoolHolidays.js";
 import { classFeeStatus } from "../services/fees.js";
+import { feeStudentFiltersSchema } from "../schemas/fees.js";
 
 const router = Router();
 router.use(authMiddleware, requireRole("TEACHER"));
@@ -85,7 +86,12 @@ router.get("/fees/status", async (req, res) => {
     res.status(400).json({ error: "classId and sectionId are required" });
     return;
   }
-  const status = await classFeeStatus(prisma, classId, sectionId);
+  const filters = feeStudentFiltersSchema.safeParse(req.query);
+  if (!filters.success) {
+    res.status(400).json({ error: "Invalid fee search filters." });
+    return;
+  }
+  const status = await classFeeStatus(prisma, classId, sectionId, filters.data);
   if (!status) {
     res.status(404).json({ error: "Class section not found" });
     return;

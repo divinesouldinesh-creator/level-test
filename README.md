@@ -65,6 +65,8 @@ Open `http://localhost:5173`. Students use **Student ID** + password; staff use 
 
 Optional: set `client/.env` with `VITE_API_URL=http://localhost:4000` if you prefer not to use the Vite proxy.
 
+The API posts monthly fee charges at midnight India time on the first of each month. If the API was offline, startup posts any missing due months in the current academic year. It does not duplicate existing charges or change yearly accounts.
+
 ## 4. Word question import (admin)
 
 Upload a `.docx` file via `POST /api/v1/admin/questions/import` (multipart field `file`, plus form fields `subjectId`, `levelId`, `topicId`, optional `difficulty`). The server uses **mammoth** to extract plain text, then parses blocks like:

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { formatInr, type FeeAccountSnapshot } from "../../fees";
+import { emptyFeeSearchFilters, FeeSearchFilters, feeSearchFilterParams } from "./FeeSearchFilters";
 
 type StudentHit = {
   id: string;
@@ -9,6 +10,7 @@ type StudentHit = {
   className: string;
   classLabel: string;
   sectionName: string;
+  balance?: number;
 };
 
 type ClassOption = { id: string; name: string };
@@ -124,6 +126,11 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
   const [classId, setClassId] = useState("");
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [hits, setHits] = useState<StudentHit[]>([]);
+  const [filters, setFilters] = useState(emptyFeeSearchFilters);
+  const [page, setPage] = useState(1);
+  const [matchCount, setMatchCount] = useState<number | null>(null);
+  const [pageSize, setPageSize] = useState(25);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [studentId, setStudentId] = useState("");
   const [account, setAccount] = useState<FeeAccountSnapshot | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -164,12 +171,16 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
   }, []);
 
   const selectStudent = useCallback(
-    async (id: string, name?: string) => {
-      searchGen.current += 1;
-      chosenQuery.current = name ?? "";
+    async (id: string, name?: string, keepSearch = false) => {
+      if (!keepSearch) {
+        searchGen.current += 1;
+        setSearching(false);
+        setMatchCount(null);
+        chosenQuery.current = name ?? "";
+        setQ(name ?? "");
+        setHits([]);
+      }
       setStudentId(id);
-      setQ(name ?? "");
-      setHits([]);
       setSiblingQ("");
       setSiblingId("");
       setSiblingHits([]);
@@ -192,34 +203,52 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
   }, []);
 
   useEffect(() => {
+    setSearchError(null);
+    setMatchCount(null);
+    setHits([]);
     if (chosenQuery.current != null && q.trim() === chosenQuery.current.trim()) {
       setSearching(false);
-      setHits([]);
       return;
     }
     chosenQuery.current = null;
-    const url = studentSearchUrl(q, classId);
+    const params = feeSearchFilterParams(filters);
+    let url = studentSearchUrl(q, classId);
+    if (params.toString()) {
+      if (q.trim()) params.set("q", q.trim());
+      if (classId) params.set("classId", classId);
+      params.set("page", String(page));
+      url = `/api/v1/admin/fees/student-search?${params}`;
+    }
     if (!url) {
       setSearching(false);
-      setHits([]);
       return;
     }
     setSearching(true);
     const gen = ++searchGen.current;
     const t = window.setTimeout(() => {
       void (async () => {
-        const r = await api<{ students: StudentHit[] }>(url);
+        const r = await api<{ students: StudentHit[]; total?: number; pageSize?: number }>(url);
         if (gen !== searchGen.current) return;
-        setHits(r.data?.students ?? []);
+        if (r.ok && r.data) {
+          setHits(r.data.students);
+          setMatchCount(r.data.total ?? null);
+          if (r.data.pageSize) setPageSize(r.data.pageSize);
+        } else {
+          setSearchError(r.error ?? "Could not search students");
+        }
         setSearching(false);
-      })();
+      })().catch(() => {
+        if (gen !== searchGen.current) return;
+        setSearchError("Could not search students");
+        setSearching(false);
+      });
     }, 250);
     return () => {
       window.clearTimeout(t);
       searchGen.current += 1;
       setSearching(false);
     };
-  }, [q, classId]);
+  }, [q, classId, filters, page]);
 
   useEffect(() => {
     const url = studentSearchUrl(siblingQ, siblingClassId);
@@ -281,14 +310,18 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
 
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="font-semibold text-slate-900">Find student</h2>
-        <p className="text-sm text-slate-600 mt-1">Type a name or student ID. Class narrows that search.</p>
+        <p className="text-sm text-slate-600 mt-1">Search by name or student ID, or use the fee filters to find matching accounts.</p>
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           <label className="text-sm">
             <span className="block text-slate-600 mb-1">Class</span>
             <select
               className="w-full rounded-lg border px-3 py-2 min-h-[44px]"
               value={classId}
-              onChange={(e) => setClassId(e.target.value)}
+              onChange={(e) => {
+                chosenQuery.current = null;
+                setPage(1);
+                setClassId(e.target.value);
+              }}
             >
               <option value="">All classes</option>
               {classes.map((c) => (
@@ -304,11 +337,26 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
               className="w-full rounded-lg border px-3 py-2 min-h-[44px]"
               placeholder="Name or student ID"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              maxLength={120}
+              onChange={(e) => {
+                chosenQuery.current = null;
+                setPage(1);
+                setQ(e.target.value);
+              }}
             />
           </label>
         </div>
+        <div className="mt-3">
+          <FeeSearchFilters value={filters} onChange={(value) => {
+            if (chosenQuery.current !== null) setQ("");
+            chosenQuery.current = null;
+            setPage(1);
+            setFilters(value);
+          }} />
+        </div>
+        {searchError ? <p className="mt-2 text-sm text-red-600">{searchError}</p> : null}
         {searching ? <WorkingNote label="Searching…" /> : opening ? <WorkingNote label="Opening account…" /> : null}
+        {matchCount === 0 ? <p className="mt-2 text-sm text-slate-600">No students match these filters.</p> : null}
         {hits.length > 0 ? (
           <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
             {hits.map((s) => (
@@ -316,13 +364,28 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
                 <button
                   type="button"
                   className="w-full text-left px-3 py-2.5 hover:bg-slate-50 min-h-[44px]"
-                  onClick={() => void selectStudent(s.id, s.fullName)}
+                  disabled={opening || busy}
+                  onClick={() => void selectStudent(s.id, s.fullName, s.balance !== undefined)}
                 >
                   <span className="font-medium text-slate-900">{s.fullName}</span>
+                  {s.balance !== undefined ? (
+                    <span className="block text-sm text-slate-600">
+                      {[s.username, s.className, s.sectionName].filter(Boolean).join(" · ")} · Balance {formatInr(s.balance)}
+                    </span>
+                  ) : null}
                 </button>
               </li>
             ))}
           </ul>
+        ) : null}
+        {matchCount !== null && (matchCount > pageSize || page > 1) ? (
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-slate-700">
+            <button type="button" className="rounded border px-3 py-1 disabled:opacity-50" disabled={page === 1}
+              onClick={() => setPage((current) => current - 1)}>Previous</button>
+            <span>Page {page} · {matchCount} matches</span>
+            <button type="button" className="rounded border px-3 py-1 disabled:opacity-50" disabled={page * pageSize >= matchCount}
+              onClick={() => setPage((current) => current + 1)}>Next</button>
+          </div>
         ) : null}
       </section>
 

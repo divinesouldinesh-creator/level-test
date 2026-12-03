@@ -20,6 +20,7 @@ import {
   setLastYearBalance,
   saveFamilyBilling,
   saveFeeStructures,
+  searchOfficeFeeStudents,
   setFeeAccountContact,
   setStudentTransport,
   unlinkFeeSibling,
@@ -33,6 +34,7 @@ import {
   lastYearBalanceSchema,
   linkSiblingSchema,
   manualChargeSchema,
+  officeFeeStudentSearchSchema,
   saveFeeStructuresSchema,
   transportSchema,
   updateFeePaymentSchema,
@@ -125,6 +127,15 @@ router.put(
       parsed.data.transportRatePerKm
     );
     res.json(data);
+  })
+);
+
+router.get(
+  "/fees/student-search",
+  asyncHandler(async (req, res) => {
+    const filters = officeFeeStudentSearchSchema.safeParse(req.query);
+    if (!filters.success) return res.status(400).json({ error: "Invalid fee search filters." });
+    res.json(await searchOfficeFeeStudents(prisma, filters.data));
   })
 );
 

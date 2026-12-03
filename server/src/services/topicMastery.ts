@@ -12,7 +12,6 @@ import {
   XP_TOPIC_PRACTICE,
 } from "./studentEngagement.js";
 import { sampleQuestionIds } from "./questionSample.js";
-import { bankOrder, levelIdsAtOrder, levelOrder } from "./sharedQuestionBank.js";
 
 const PRACTICE_COUNT = 5;
 const RECHECK_COUNT = 3;
@@ -151,19 +150,6 @@ export async function listMasteryQueue(
   if (parts.length === 0) return [];
 
   const topicIds = [...new Set(parts.map((p) => p.topicId))];
-  const orders = [
-    ...new Set(
-      parts.map((part) => {
-        const level = currentLevels.find((row) => row.id === part.levelId);
-        return level ? bankOrder(level.order, part.questionLevelOrder) : null;
-      }).filter((order): order is number => order != null)
-    ),
-  ];
-  const sharedLevels = await prisma.level.findMany({
-    where: { order: { in: orders } },
-    select: { id: true, order: true },
-  });
-  const orderByLevelId = new Map(sharedLevels.map((level) => [level.id, level.order]));
   const [perfs, counts, existingMasteries] = await Promise.all([
     prisma.topicPerformance.findMany({
       where: { studentId, topicId: { in: topicIds } },
@@ -172,7 +158,7 @@ export async function listMasteryQueue(
       by: ["levelId", "topicId"],
       where: {
         topicId: { in: topicIds },
-        levelId: { in: sharedLevels.map((level) => level.id) },
+        levelId: { in: levelIds },
       },
       _count: { _all: true },
     }),
@@ -182,13 +168,10 @@ export async function listMasteryQueue(
   ]);
 
   const perfByTopic = new Map(perfs.map((p) => [p.topicId, p]));
-  const countByOrderTopic = new Map<string, number>();
+  const countByLevelTopic = new Map<string, number>();
   for (const row of counts) {
     if (!row.levelId) continue;
-    const order = orderByLevelId.get(row.levelId);
-    if (order == null) continue;
-    const key = `${order}:${row.topicId}`;
-    countByOrderTopic.set(key, (countByOrderTopic.get(key) ?? 0) + row._count._all);
+    countByLevelTopic.set(`${row.levelId}:${row.topicId}`, row._count._all);
   }
   let masteryByLevelTopic = new Map(existingMasteries.map((m) => [`${m.levelId}:${m.topicId}`, m]));
 

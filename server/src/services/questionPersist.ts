@@ -1,5 +1,4 @@
 import type { Difficulty, PrismaClient, QuestionType } from "@prisma/client";
-import { levelOrder, questionHomeLevel, sharedLevelQuestionWhere } from "./sharedQuestionBank.js";
 import { questionContentHash } from "../utils/questionHash.js";
 import { questionAnswerKey } from "./questionAnswer.js";
 import type { ParsedQuestion } from "./wordImport.js";
@@ -137,17 +136,10 @@ export async function persistParsedQuestions(
   }
 ) {
   const chapterTopicId = opts.chapterTopicId ?? null;
-  const home = opts.levelId ? await questionHomeLevel(prisma, opts.levelId, opts.topicId) : null;
-  const writeLevelId = home?.levelId ?? opts.levelId;
-  const writeSubjectId = home?.subjectId ?? opts.subjectId;
-  const ids = { subjectId: writeSubjectId, levelId: writeLevelId, topicId: opts.topicId, chapterTopicId };
-  const order = home?.order ?? (opts.levelId ? await levelOrder(prisma, opts.levelId) : null);
+  const ids = { subjectId: opts.subjectId, levelId: opts.levelId, topicId: opts.topicId, chapterTopicId };
   if (opts.mode === "replace") {
     await prisma.question.deleteMany({
-      where:
-        opts.levelId && order != null
-          ? { ...sharedLevelQuestionWhere(order, opts.topicId), chapterTopicId }
-          : { subjectId: opts.subjectId, levelId: opts.levelId, topicId: opts.topicId, chapterTopicId },
+      where: { subjectId: opts.subjectId, levelId: opts.levelId, topicId: opts.topicId, chapterTopicId },
     });
   }
 
@@ -162,16 +154,13 @@ export async function persistParsedQuestions(
       const data = parsedQuestionWriteData(pq, ids, difficulty);
       if (opts.mode === "sync") {
         const existingByStem = await prisma.question.findFirst({
-          where:
-            opts.levelId && order != null
-              ? { ...sharedLevelQuestionWhere(order, opts.topicId), chapterTopicId, stem: pq.stem }
-              : {
-                  subjectId: opts.subjectId,
-                  topicId: opts.topicId,
-                  levelId: opts.levelId,
-                  chapterTopicId,
-                  stem: pq.stem,
-                },
+          where: {
+            subjectId: opts.subjectId,
+            topicId: opts.topicId,
+            levelId: opts.levelId,
+            chapterTopicId,
+            stem: pq.stem,
+          },
         });
         if (existingByStem) {
           const clash = await prisma.question.findUnique({ where: { contentHash: data.contentHash } });
@@ -179,10 +168,9 @@ export async function persistParsedQuestions(
             skipped++;
             continue;
           }
-          const { subjectId: _subjectId, levelId: _levelId, ...editable } = data;
           await prisma.question.update({
             where: { id: existingByStem.id },
-            data: opts.levelId && order != null ? editable : data,
+            data,
           });
           updated++;
           continue;

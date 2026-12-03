@@ -12,6 +12,18 @@ export const monthPeriodSchema = z
 
 export const rupeeAmountSchema = z.number().int().min(0).max(10_000_000);
 
+export const feeStudentFiltersSchema = z.object({
+  q: z.string().trim().max(120).optional(),
+  pending: z.enum(["1"]).optional(),
+  minBalance: z.string().regex(/^\d{1,15}$/).transform(Number).optional(),
+  noPayment: z.enum(["this-month", "last-month", "both"]).optional(),
+});
+
+export const officeFeeStudentSearchSchema = feeStudentFiltersSchema.extend({
+  classId: z.string().min(1).optional(),
+  page: z.string().regex(/^[1-9]\d{0,5}$/).transform(Number).optional(),
+});
+
 export const saveFeeStructuresSchema = z.object({
   academicYear: academicYearSchema,
   structures: z

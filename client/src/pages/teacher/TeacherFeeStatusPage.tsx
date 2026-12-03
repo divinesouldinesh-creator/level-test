@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AppShell } from "../../components/AppShell";
+import { emptyFeeSearchFilters, FeeSearchFilters, feeSearchFilterParams } from "../../components/fees/FeeSearchFilters";
 import { useAuth } from "../../auth";
 import { api } from "../../api";
 import { formatInr } from "../../fees";
@@ -10,6 +11,7 @@ type ClassRow = { id: string; name: string; grade: string | null; studentCount: 
 type FeeStatusStudent = {
   studentId: string;
   fullName: string;
+  studentLoginId: string | null;
   billingMode: "MONTHLY" | "YEARLY" | null;
   balance: number;
   lastYearBalance: number;
@@ -20,6 +22,7 @@ type FeeStatusReport = {
   className: string;
   sectionName: string;
   dueCount: number;
+  studentCount: number;
   students: FeeStatusStudent[];
 };
 
@@ -50,7 +53,8 @@ export function TeacherFeeStatusPage() {
   const [report, setReport] = useState<FeeStatusReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [dueOnly, setDueOnly] = useState(false);
+  const [q, setQ] = useState("");
+  const [filters, setFilters] = useState(emptyFeeSearchFilters);
 
   useEffect(() => {
     void (async () => {
@@ -82,32 +86,41 @@ export function TeacherFeeStatusPage() {
   }, [classId, sectionId, sections]);
 
   useEffect(() => {
-    if (!classId || !sectionId) {
+    if (!classId || !sectionId || !selectedClass?.sections.some((section) => section.id === sectionId)) {
       setReport(null);
+      setLoading(false);
       return;
     }
     let cancelled = false;
     setLoading(true);
     setError(null);
-    void (async () => {
-      const r = await api<FeeStatusReport>(
-        `/api/v1/teacher/fees/status?classId=${encodeURIComponent(classId)}&sectionId=${encodeURIComponent(sectionId)}`
-      );
-      if (cancelled) return;
-      setLoading(false);
-      if (!r.ok || !r.data) {
+    const params = feeSearchFilterParams(filters);
+    params.set("classId", classId);
+    params.set("sectionId", sectionId);
+    if (q.trim()) params.set("q", q.trim());
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const r = await api<FeeStatusReport>(`/api/v1/teacher/fees/status?${params}`);
+        if (cancelled) return;
+        setLoading(false);
+        if (!r.ok || !r.data) {
+          setReport(null);
+          setError(r.error ?? "Could not load fee status");
+          return;
+        }
+        setReport(r.data);
+      })().catch(() => {
+        if (cancelled) return;
+        setLoading(false);
         setReport(null);
-        setError(r.error ?? "Could not load fee status");
-        return;
-      }
-      setReport(r.data);
-    })();
+        setError("Could not load fee status");
+      });
+    }, 250);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [classId, sectionId]);
-
-  const visibleStudents = (report?.students ?? []).filter((student) => !dueOnly || student.balance > 0);
+  }, [classId, sectionId, selectedClass, q, filters]);
 
   return (
     <AppShell title={auth.profile?.fullName ?? "Teacher"} onLogout={logout} nav={[...teacherPortalNav]}>
@@ -145,10 +158,18 @@ export function TeacherFeeStatusPage() {
             ))}
           </select>
         </label>
-        <label className="text-sm text-slate-700 flex items-end gap-2 pb-2">
-          <input type="checkbox" checked={dueOnly} onChange={(event) => setDueOnly(event.target.checked)} />
-          Still to pay only
+        <label className="text-sm text-slate-700">
+          Name or student ID
+          <input
+            className="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2"
+            value={q}
+            maxLength={120}
+            onChange={(event) => setQ(event.target.value)}
+          />
         </label>
+      </div>
+      <div className="mt-3">
+        <FeeSearchFilters value={filters} onChange={setFilters} />
       </div>
 
       {error ? <p className="text-red-600 mt-3">{error}</p> : null}
@@ -158,17 +179,19 @@ export function TeacherFeeStatusPage() {
         <>
           <p className="mt-4 text-sm text-slate-700">
             {report.className} · Section {report.sectionName} · {report.academicYear}.{" "}
-            <span className="font-medium text-slate-900">{report.dueCount}</span> still to pay of {report.students.length}.
+            <span className="font-medium text-slate-900">{report.dueCount}</span> still to pay of {report.studentCount}.
+            {report.students.length !== report.studentCount ? ` Showing ${report.students.length} matches.` : null}
           </p>
-          {visibleStudents.length === 0 ? (
-            <p className="mt-4 text-slate-600">No children in this list.</p>
+          {report.students.length === 0 ? (
+            <p className="mt-4 text-slate-600">No students match this search.</p>
           ) : (
             <div className="mt-4 space-y-3">
-              {visibleStudents.map((student) => (
+              {report.students.map((student) => (
                 <article key={student.studentId} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <h2 className="font-semibold text-slate-900">{student.fullName}</h2>
+                      {student.studentLoginId ? <p className="text-xs text-slate-500">{student.studentLoginId}</p> : null}
                       <p className="text-sm text-slate-600 mt-0.5">
                         {student.billingMode === "YEARLY"
                           ? "Yearly"

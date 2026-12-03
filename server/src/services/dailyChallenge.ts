@@ -4,7 +4,6 @@ import { istDayKey, previousIstDayKey } from "./engagementCalendar.js";
 import { awardDailyChallengeXp } from "./studentEngagement.js";
 import { masteryPriorityTopicIds } from "./topicMastery.js";
 import { fillLevelTopics, sampleLevelTopics } from "./questionSample.js";
-import { bankOrder, levelIdsAtOrder } from "./sharedQuestionBank.js";
 import { scoreSubmittedAnswer, type SubmittedAnswer } from "./questionAnswer.js";
 
 const DAILY_QUESTION_COUNT = 5;
@@ -61,7 +60,7 @@ type TopicCand = {
   attempted: number;
   poolSize: number;
   masteryBoost: number; // higher = prefer in Daily 5
-  bankOrder: number;
+  levelId: string;
 };
 
 async function pickQuestionsForDaily(
@@ -106,9 +105,9 @@ async function pickQuestionsForDaily(
     assigned += 1;
   }
 
-  const orderFor = new Map(topicCands.map((topic) => [topic.topicId, topic.bankOrder]));
+  const levelFor = new Map(topicCands.map((topic) => [topic.topicId, topic.levelId]));
   const needs = [...needByTopic.entries()].map(([topicId, need]) => ({
-    order: orderFor.get(topicId) ?? 0,
+    levelId: levelFor.get(topicId) ?? "",
     topicId,
     need,
   }));
@@ -119,7 +118,7 @@ async function pickQuestionsForDaily(
   if (picked.length < count) {
     const more = await fillLevelTopics(
       prisma,
-      usable.map((topic) => ({ order: topic.bankOrder, topicId: topic.topicId })),
+      usable.map((topic) => ({ levelId: topic.levelId, topicId: topic.topicId })),
       count - picked.length,
       picked
     );
@@ -197,18 +196,12 @@ async function chooseSubjectAndLevel(
     });
     const perfByTopic = new Map(perfs.map((p) => [p.topicId, p]));
 
-    const countByOrderTopic = new Map<string, number>();
-    const orders = [...new Set(parts.map((part) => bankOrder(level.order, part.questionLevelOrder)))];
-    for (const order of orders) {
-      const sharedLevelIds = await levelIdsAtOrder(prisma, order);
-      if (sharedLevelIds.length === 0) continue;
-      const counts = await prisma.question.groupBy({
-        by: ["topicId"],
-        where: { levelId: { in: sharedLevelIds }, topicId: { in: topicIds } },
-        _count: { _all: true },
-      });
-      for (const row of counts) countByOrderTopic.set(`${order}:${row.topicId}`, row._count._all);
-    }
+    const counts = await prisma.question.groupBy({
+      by: ["topicId"],
+      where: { levelId: level.id, topicId: { in: topicIds } },
+      _count: { _all: true },
+    });
+    const countByTopic = new Map(counts.map((row) => [row.topicId, row._count._all]));
 
     const topicCands: TopicCand[] = parts.map((p) => {
       const perf = perfByTopic.get(p.topicId);
@@ -220,9 +213,9 @@ async function chooseSubjectAndLevel(
         topicName: p.topic.name,
         accuracy,
         attempted,
-        poolSize: countByOrderTopic.get(`${bankOrder(level.order, p.questionLevelOrder)}:${p.topicId}`) ?? 0,
+        poolSize: countByTopic.get(p.topicId) ?? 0,
         masteryBoost: priorityTopics.has(p.topicId) ? 1 : 0,
-        bankOrder: bankOrder(level.order, p.questionLevelOrder),
+        levelId: level.id,
       };
     });
 
