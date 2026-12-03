@@ -12,6 +12,7 @@ import {
   XP_TOPIC_PRACTICE,
 } from "./studentEngagement.js";
 import { sampleQuestionIds } from "./questionSample.js";
+import { bankOrder, levelIdsAtOrder } from "./sharedQuestionBank.js";
 
 const PRACTICE_COUNT = 5;
 const RECHECK_COUNT = 3;
@@ -150,6 +151,13 @@ export async function listMasteryQueue(
   if (parts.length === 0) return [];
 
   const topicIds = [...new Set(parts.map((p) => p.topicId))];
+  const orderByCurrentLevel = new Map(currentLevels.map((level) => [level.id, level.order]));
+  const bankOrders = [...new Set(parts.map((part) => bankOrder(orderByCurrentLevel.get(part.levelId)!, part.questionLevelOrder)))];
+  const bankLevels = await prisma.level.findMany({
+    where: { order: { in: bankOrders } },
+    select: { id: true, order: true },
+  });
+  const orderByBankLevel = new Map(bankLevels.map((level) => [level.id, level.order]));
   const [perfs, counts, existingMasteries] = await Promise.all([
     prisma.topicPerformance.findMany({
       where: { studentId, topicId: { in: topicIds } },
@@ -158,7 +166,7 @@ export async function listMasteryQueue(
       by: ["levelId", "topicId"],
       where: {
         topicId: { in: topicIds },
-        levelId: { in: levelIds },
+        levelId: { in: bankLevels.map((level) => level.id) },
       },
       _count: { _all: true },
     }),
@@ -168,10 +176,12 @@ export async function listMasteryQueue(
   ]);
 
   const perfByTopic = new Map(perfs.map((p) => [p.topicId, p]));
-  const countByLevelTopic = new Map<string, number>();
+  const countByOrderTopic = new Map<string, number>();
   for (const row of counts) {
-    if (!row.levelId) continue;
-    countByLevelTopic.set(`${row.levelId}:${row.topicId}`, row._count._all);
+    const order = row.levelId ? orderByBankLevel.get(row.levelId) : undefined;
+    if (order === undefined) continue;
+    const key = `${order}:${row.topicId}`;
+    countByOrderTopic.set(key, (countByOrderTopic.get(key) ?? 0) + row._count._all);
   }
   let masteryByLevelTopic = new Map(existingMasteries.map((m) => [`${m.levelId}:${m.topicId}`, m]));
 
@@ -389,8 +399,8 @@ async function pickTopicQuestions(
       select: { questionLevelOrder: true },
     }),
   ]);
-  const order = levelRow ? bankOrder(levelRow.order, part?.questionLevelOrder) : await levelOrder(prisma, levelId);
-  if (order == null) return [];
+  if (!levelRow) return [];
+  const order = bankOrder(levelRow.order, part?.questionLevelOrder);
   const levelIds = await levelIdsAtOrder(prisma, order);
   const sample = await sampleQuestionIds(prisma, { topicId, levelIds }, 800);
   if (sample.ids.length === 0) return [];
