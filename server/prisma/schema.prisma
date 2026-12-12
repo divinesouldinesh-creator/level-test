@@ -70,6 +70,7 @@ model User {
   principalActionsRecorded     PrincipalAction[]            @relation("PrincipalActionRecordedBy")
   feeChargesCreated            FeeCharge[]                  @relation("FeeChargeCreatedBy")
   feePaymentsRecorded          FeePayment[]                 @relation("FeePaymentRecordedBy")
+  expensesRecorded             Expense[]                    @relation("ExpenseRecordedBy")
 }
 
 model Admin {
@@ -584,7 +585,6 @@ model TopicMastery {
   subject  Subject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   level    Level            @relation(fields: [levelId], references: [id], onDelete: Cascade)
   sessions MasterySession[]
-
   @@unique([studentId, topicId, levelId])
   @@index([studentId, status])
   @@index([topicId])
@@ -1059,6 +1059,43 @@ model FeePayment {
 
   @@index([feeAccountId])
   @@index([paidOn])
+}
+
+/// Expense heads the office can add, rename and hide. Never deleted, so old expenses keep their category.
+model ExpenseCategory {
+  id        String   @id @default(cuid())
+  name      String
+  /// Lower-cased, trimmed name. Keeps "Fuel" and "fuel" from both existing.
+  nameKey   String   @unique @map("name_key")
+  /// Hidden categories are left out of the add form but still shown on old expenses and in filters.
+  hidden    Boolean  @default(false)
+  sortOrder Int      @default(100) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  expenses Expense[]
+}
+
+/// Money the school spends. Expenses can be edited but not deleted.
+model Expense {
+  id          String         @id @default(cuid())
+  /// IST calendar day YYYY-MM-DD
+  spentOn     String         @map("spent_on")
+  amount      Int
+  categoryId  String         @map("category_id")
+  mode        FeePaymentMode
+  paidTo      String?        @map("paid_to")
+  billNo      String?        @map("bill_no")
+  note        String?
+  createdById String?        @map("created_by_id")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  category  ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdBy User?           @relation("ExpenseRecordedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([spentOn])
+  @@index([categoryId])
 }
 
 model FeeReceiptSeq {

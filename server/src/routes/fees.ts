@@ -26,8 +26,21 @@ import {
   unlinkFeeSibling,
 } from "../services/fees.js";
 import {
+  cashFlowSummary,
+  createExpense,
+  createExpenseCategory,
+  listExpenseCategories,
+  listExpenses,
+  updateExpense,
+  updateExpenseCategory,
+} from "../services/expenses.js";
+import {
   collectFeeSchema,
   createAccountSchema,
+  createExpenseCategorySchema,
+  expenseFiltersSchema,
+  expenseSchema,
+  updateExpenseCategorySchema,
   familyBillingSchema,
   feeContactSchema,
   generateMonthSchema,
@@ -75,22 +88,88 @@ function inclusiveDayCount(from: string, to: string): number {
   return Math.round((end - start) / 86400000) + 1;
 }
 
+function dayRange(req: Request): { from: string; to: string } | { error: string } {
+  const bounds = monthBounds();
+  const from = typeof req.query.from === "string" && dayKey.test(req.query.from) ? req.query.from : bounds.from;
+  const to = typeof req.query.to === "string" && dayKey.test(req.query.to) ? req.query.to : bounds.to;
+  const days = inclusiveDayCount(from, to);
+  if (days === 0) return { error: "Choose a start date on or before the end date" };
+  if (days > 400) return { error: "Choose a range of 400 days or less" };
+  return { from, to };
+}
+
 router.get(
   "/fees/collections",
   asyncHandler(async (req, res) => {
-    const bounds = monthBounds();
-    const from = typeof req.query.from === "string" && dayKey.test(req.query.from) ? req.query.from : bounds.from;
-    const to = typeof req.query.to === "string" && dayKey.test(req.query.to) ? req.query.to : bounds.to;
-    const days = inclusiveDayCount(from, to);
-    if (days === 0) {
-      res.status(400).json({ error: "Choose a start date on or before the end date" });
-      return;
-    }
-    if (days > 400) {
-      res.status(400).json({ error: "Choose a range of 400 days or less" });
-      return;
-    }
-    res.json(await listFeeCollections(prisma, from, to));
+    const range = dayRange(req);
+    if ("error" in range) return res.status(400).json({ error: range.error });
+    const [collections, cashFlow] = await Promise.all([
+      listFeeCollections(prisma, range.from, range.to),
+      cashFlowSummary(prisma, range.from, range.to),
+    ]);
+    res.json({ ...collections, cashFlow });
+  })
+);
+
+router.get(
+  "/fees/expenses",
+  asyncHandler(async (req, res) => {
+    const range = dayRange(req);
+    if ("error" in range) return res.status(400).json({ error: range.error });
+    const filters = expenseFiltersSchema.safeParse(req.query);
+    if (!filters.success) return res.status(400).json({ error: "Invalid expense filters." });
+    res.json(await listExpenses(prisma, range.from, range.to, filters.data));
+  })
+);
+
+router.post(
+  "/fees/expenses",
+  asyncHandler(async (req, res) => {
+    const parsed = expenseSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json(parsed.error.flatten());
+    const created = await createExpense(prisma, parsed.data, req.user?.sub);
+    if ("error" in created) return res.status(created.status).json({ error: created.error });
+    res.status(201).json(created);
+  })
+);
+
+router.patch(
+  "/fees/expenses/:expenseId",
+  asyncHandler(async (req, res) => {
+    const parsed = expenseSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json(parsed.error.flatten());
+    const updated = await updateExpense(prisma, req.params.expenseId, parsed.data);
+    if ("error" in updated) return res.status(updated.status).json({ error: updated.error });
+    res.json(updated);
+  })
+);
+
+router.get(
+  "/fees/expense-categories",
+  asyncHandler(async (_req, res) => {
+    res.json(await listExpenseCategories(prisma));
+  })
+);
+
+router.post(
+  "/fees/expense-categories",
+  asyncHandler(async (req, res) => {
+    const parsed = createExpenseCategorySchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json(parsed.error.flatten());
+    const created = await createExpenseCategory(prisma, parsed.data.name);
+    if ("error" in created) return res.status(created.status).json({ error: created.error });
+    res.status(201).json(created);
+  })
+);
+
+router.patch(
+  "/fees/expense-categories/:categoryId",
+  asyncHandler(async (req, res) => {
+    const parsed = updateExpenseCategorySchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json(parsed.error.flatten());
+    const updated = await updateExpenseCategory(prisma, req.params.categoryId, parsed.data);
+    if ("error" in updated) return res.status(updated.status).json({ error: updated.error });
+    res.json(updated);
   })
 );
 

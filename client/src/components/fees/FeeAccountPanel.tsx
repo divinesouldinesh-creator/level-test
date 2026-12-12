@@ -11,6 +11,7 @@ type StudentHit = {
   classLabel: string;
   sectionName: string;
   balance?: number;
+  billingMode?: "MONTHLY" | "YEARLY" | null;
 };
 
 type ClassOption = { id: string; name: string };
@@ -370,7 +371,12 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
                   <span className="font-medium text-slate-900">{s.fullName}</span>
                   {s.balance !== undefined ? (
                     <span className="block text-sm text-slate-600">
-                      {[s.username, s.className, s.sectionName].filter(Boolean).join(" · ")} · Balance {formatInr(s.balance)}
+                      {[
+                        s.username,
+                        s.className,
+                        s.sectionName,
+                        s.billingMode === "YEARLY" ? "Yearly" : s.billingMode === "MONTHLY" ? "Monthly" : null,
+                      ].filter(Boolean).join(" · ")} · Balance {formatInr(s.balance)}
                     </span>
                   ) : null}
                 </button>

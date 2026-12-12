@@ -2,6 +2,45 @@ export type FeePaymentMode = "CASH" | "UPI" | "BANK";
 export type FeeChargeKind = "MONTHLY" | "YEARLY" | "ANNUAL" | "ADMISSION" | "EXAM" | "REGISTRATION" | "OTHER" | "OPENING";
 export type FeeBillingMode = "MONTHLY" | "YEARLY";
 
+export const paymentModes: FeePaymentMode[] = ["CASH", "UPI", "BANK"];
+
+export const paymentModeLabel: Record<FeePaymentMode, string> = {
+  CASH: "Cash",
+  UPI: "UPI",
+  BANK: "Bank",
+};
+
+export type ModeTotals = Record<FeePaymentMode, number>;
+
+export type ExpenseCategory = {
+  id: string;
+  name: string;
+  hidden: boolean;
+};
+
+export type Expense = {
+  id: string;
+  spentOn: string;
+  amount: number;
+  categoryId: string;
+  categoryName: string;
+  mode: FeePaymentMode;
+  paidTo: string | null;
+  billNo: string | null;
+  note: string | null;
+};
+
+/** First and last day of the month containing `day` (YYYY-MM-DD). */
+export function monthBounds(day: string): { from: string; to: string; month: string } {
+  const [year, month] = day.split("-");
+  const last = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
+  return {
+    from: `${year}-${month}-01`,
+    to: `${year}-${month}-${String(last).padStart(2, "0")}`,
+    month: `${year}-${month}`,
+  };
+}
+
 export type FeeOneTimeLine = {
   gross: number;
   discount: number;

@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
-import { formatInr, istToday, type FeePaymentMode } from "../../fees";
+import {
+  formatInr,
+  istToday,
+  monthBounds,
+  paymentModeLabel as modeLabel,
+  paymentModes,
+  type FeePaymentMode,
+  type ModeTotals,
+} from "../../fees";
 
 type CollectionRow = {
   id: string;
@@ -17,31 +25,105 @@ type Collections = {
   total: number;
   count: number;
   payments: CollectionRow[];
+  cashFlow: Record<"collected" | "spent" | "net", { total: number; byMode: ModeTotals }>;
 };
 
-function monthBounds(day: string): { from: string; to: string; month: string } {
-  const [year, month] = day.split("-");
-  const last = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
-  return {
-    from: `${year}-${month}-01`,
-    to: `${year}-${month}-${String(last).padStart(2, "0")}`,
-    month: `${year}-${month}`,
-  };
+function signedInr(n: number): string {
+  return n < 0 ? `−${formatInr(-n)}` : formatInr(n);
 }
 
-const modeLabel: Record<FeePaymentMode, string> = {
-  CASH: "Cash",
-  UPI: "UPI",
-  BANK: "Bank",
-};
+function CashFlowTable({ cashFlow }: { cashFlow: Collections["cashFlow"] }) {
+  const lines = [
+    ["collected", "Collected"],
+    ["spent", "Spent"],
+    ["net", "Balance"],
+  ] as const;
+  return (
+    <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
+      <table className="min-w-full text-sm">
+        <thead className="bg-slate-50 text-left text-slate-600">
+          <tr>
+            <th className="p-2" />
+            {paymentModes.map((mode) => (
+              <th key={mode} className="p-2 text-right">{modeLabel[mode]}</th>
+            ))}
+            <th className="p-2 text-right">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map(([key, label]) => {
+            const line = cashFlow[key];
+            const isNet = key === "net";
+            const tone = (n: number) => (isNet ? (n < 0 ? "text-rose-700" : "text-emerald-700") : "");
+            return (
+              <tr key={key} className={`border-t border-slate-100 ${isNet ? "font-semibold" : ""}`}>
+                <td className="p-2 text-slate-700">{label}</td>
+                {paymentModes.map((mode) => (
+                  <td key={mode} className={`p-2 text-right ${tone(line.byMode[mode])}`}>
+                    {signedInr(line.byMode[mode])}
+                  </td>
+                ))}
+                <td className={`p-2 text-right ${tone(line.total)}`}>{signedInr(line.total)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+type DatePreset = "today" | "yesterday" | "month" | "custom";
+
+const presets: [DatePreset, string][] = [
+  ["today", "Today"],
+  ["yesterday", "Yesterday"],
+  ["month", "This month"],
+  ["custom", "Custom"],
+];
+
+function dayBefore(day: string): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}
+
+function presetRange(preset: Exclude<DatePreset, "custom">): { from: string; to: string } {
+  const today = istToday();
+  if (preset === "today") return { from: today, to: today };
+  if (preset === "yesterday") {
+    const yesterday = dayBefore(today);
+    return { from: yesterday, to: yesterday };
+  }
+  const { from, to } = monthBounds(today);
+  return { from, to };
+}
+
+function readableDay(day: string): string {
+  return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${day}T00:00:00Z`)
+  );
+}
+
+function rangeLabel(from: string, to: string): string {
+  return from === to ? readableDay(from) : `${readableDay(from)} – ${readableDay(to)}`;
+}
 
 export function FeeCollectionsPanel() {
-  const initial = monthBounds(istToday());
-  const [month, setMonth] = useState(initial.month);
+  const initial = presetRange("month");
+  const [preset, setPreset] = useState<DatePreset>("month");
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
   const [data, setData] = useState<Collections | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [modeFilter, setModeFilter] = useState<"" | FeePaymentMode>("");
+
+  const rows = data ? data.payments.filter((payment) => !modeFilter || payment.mode === modeFilter) : [];
+  const total = rows.reduce((sum, payment) => sum + payment.amount, 0);
+  const byMode = paymentModes.map((mode) => {
+    const list = data?.payments.filter((payment) => payment.mode === mode) ?? [];
+    return { mode, total: list.reduce((sum, payment) => sum + payment.amount, 0), count: list.length };
+  });
 
   const load = useCallback(async (start: string, end: string) => {
     setError(null);
@@ -61,50 +143,83 @@ export function FeeCollectionsPanel() {
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <h2 className="font-semibold text-slate-900">Payments</h2>
-      <p className="text-sm text-slate-600 mt-1">Fees collected between the two dates.</p>
+      <h2 className="font-semibold text-slate-900">Totals</h2>
+      <p className="text-sm text-slate-600 mt-1">
+        Fees collected, expenses paid and the balance left for each payment mode.
+      </p>
       {error ? <p className="text-sm text-red-600 mt-3">{error}</p> : null}
-      <div className="mt-3 flex flex-wrap gap-3">
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" role="group" aria-label="Dates">
+          {presets.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={preset === id}
+              onClick={() => {
+                setPreset(id);
+                if (id === "custom") return;
+                const range = presetRange(id);
+                setFrom(range.from);
+                setTo(range.to);
+              }}
+              className={`rounded-lg px-4 py-2 text-sm font-medium min-h-[40px] ${
+                preset === id
+                  ? "bg-white text-brand-900 shadow-sm border border-slate-200"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {preset === "custom" ? (
+          <>
+            <label className="text-sm">
+              <span className="block text-slate-600 mb-1">From</span>
+              <input
+                type="date"
+                className="rounded-lg border px-3 py-2 min-h-[44px]"
+                value={from}
+                onChange={(event) => setFrom(event.target.value)}
+              />
+            </label>
+            <label className="text-sm">
+              <span className="block text-slate-600 mb-1">To</span>
+              <input
+                type="date"
+                className="rounded-lg border px-3 py-2 min-h-[44px]"
+                value={to}
+                onChange={(event) => setTo(event.target.value)}
+              />
+            </label>
+          </>
+        ) : null}
         <label className="text-sm">
-          <span className="block text-slate-600 mb-1">Month</span>
-          <input
-            type="month"
-            className="rounded-lg border px-3 py-2 min-h-[44px]"
-            value={month}
-            onChange={(event) => {
-              const value = event.target.value;
-              setMonth(value);
-              if (!value) return;
-              const bounds = monthBounds(`${value}-01`);
-              setFrom(bounds.from);
-              setTo(bounds.to);
-            }}
-          />
-        </label>
-        <label className="text-sm">
-          <span className="block text-slate-600 mb-1">From</span>
-          <input
-            type="date"
-            className="rounded-lg border px-3 py-2 min-h-[44px]"
-            value={from}
-            onChange={(event) => setFrom(event.target.value)}
-          />
-        </label>
-        <label className="text-sm">
-          <span className="block text-slate-600 mb-1">To</span>
-          <input
-            type="date"
-            className="rounded-lg border px-3 py-2 min-h-[44px]"
-            value={to}
-            onChange={(event) => setTo(event.target.value)}
-          />
+          <span className="block text-slate-600 mb-1">Payment mode</span>
+          <select
+            className="rounded-lg border bg-white px-3 py-2 min-h-[44px]"
+            value={modeFilter}
+            onChange={(event) => setModeFilter(event.target.value as "" | FeePaymentMode)}
+          >
+            <option value="">All modes</option>
+            {paymentModes.map((mode) => (
+              <option key={mode} value={mode}>{modeLabel[mode]}</option>
+            ))}
+          </select>
         </label>
       </div>
+      {from && to ? <p className="mt-2 text-sm text-slate-600">Showing {rangeLabel(from, to)}</p> : null}
 
       {data ? (
         <>
-          <p className="mt-4 text-sm text-slate-800">
-            {formatInr(data.total)} · {data.count} {data.count === 1 ? "receipt" : "receipts"}
+          <CashFlowTable cashFlow={data.cashFlow} />
+          <h3 className="mt-5 font-medium text-slate-900">Fee receipts</h3>
+          <p className="mt-1 text-sm text-slate-800">
+            {modeFilter ? `${modeLabel[modeFilter]}: ` : ""}
+            {formatInr(total)} · {rows.length} {rows.length === 1 ? "receipt" : "receipts"}
+          </p>
+          <p className="mt-1 text-sm text-slate-600">
+            {byMode.map((m) => `${modeLabel[m.mode]} ${formatInr(m.total)} (${m.count})`).join(" · ")}
           </p>
           <div className="mt-3 overflow-x-auto">
             <table className="min-w-full text-sm">
@@ -118,14 +233,14 @@ export function FeeCollectionsPanel() {
                 </tr>
               </thead>
               <tbody>
-                {data.payments.length === 0 ? (
+                {rows.length === 0 ? (
                   <tr>
                     <td className="p-3 text-slate-500" colSpan={5}>
-                      No payment in this range.
+                      {modeFilter ? `No ${modeLabel[modeFilter]} payment in this range.` : "No payment in this range."}
                     </td>
                   </tr>
                 ) : (
-                  data.payments.map((payment) => (
+                  rows.map((payment) => (
                     <tr key={payment.id} className="border-t border-slate-100">
                       <td className="p-2">{payment.paidOn}</td>
                       <td className="p-2">{payment.receiptNo}</td>

@@ -1410,6 +1410,7 @@ type FeeStudentFilters = {
   pending?: "1";
   minBalance?: number;
   noPayment?: "this-month" | "last-month" | "both";
+  billingMode?: "MONTHLY" | "YEARLY";
 };
 
 const feeAccountStatusSelect = {
@@ -1465,6 +1466,7 @@ function summarizeFeeAccount(account: FeeStatusAccount | null | undefined, month
 function matchesFeeFilters(summary: ReturnType<typeof summarizeFeeAccount>, filters: FeeStudentFilters) {
   if (filters.pending && summary.balance <= 0) return false;
   if (filters.minBalance !== undefined && summary.balance < filters.minBalance) return false;
+  if (filters.billingMode && summary.billingMode !== filters.billingMode) return false;
   if (!filters.noPayment) return true;
   if (!summary.hasFeeActivity) return false;
   if (filters.noPayment !== "last-month" && summary.paidThisMonth) return false;
@@ -1521,6 +1523,7 @@ export async function searchOfficeFeeStudents(
       className: student.schoolClass.name,
       sectionName: student.section.name,
       balance: summary.balance,
+      billingMode: summary.billingMode,
     });
   }
   return { students: results, total, pageSize };

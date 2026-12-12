@@ -33,6 +33,7 @@ export function StudentPartLearnPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
     void (async () => {
       setLoading(true);
       const [subRes, mastRes] = await Promise.all([
@@ -41,6 +42,7 @@ export function StudentPartLearnPage() {
           `/api/v1/student/mastery?subjectId=${encodeURIComponent(subjectId ?? "")}`
         ),
       ]);
+      if (!active) return;
       setLoading(false);
       if (!subRes.ok) {
         setErr(subRes.error ?? "Failed to load");
@@ -48,10 +50,14 @@ export function StudentPartLearnPage() {
       }
       const sub = (subRes.data ?? []).find((s) => s.id === subjectId);
       setSubjectName(sub?.name ?? "Learn");
-      const items = mastRes.ok ? mastRes.data?.items ?? [] : [];
-      setItems(items.filter((i) => i.subjectId === subjectId));
+      if (!mastRes.ok) {
+        setErr(mastRes.error ?? "Could not load topic practice.");
+        return;
+      }
+      setItems((mastRes.data?.items ?? []).filter((i) => i.subjectId === subjectId));
       setErr(null);
-    })();
+    })().catch(() => { if (active) { setLoading(false); setErr("Could not load lessons."); } });
+    return () => { active = false; };
   }, [subjectId]);
 
   return (
@@ -66,9 +72,10 @@ export function StudentPartLearnPage() {
       </Link>
       <h1 className="mt-2 text-2xl font-bold text-slate-900">Learn</h1>
       <p className="mt-1 text-slate-600">
-        Practice the topics you need to improve in {subjectName || "this subject"}.
+        Topics from your tests that still need practice in {subjectName || "this subject"}.
       </p>
       {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
+
       {loading ? (
         <p className="mt-6 text-slate-500">Loading…</p>
       ) : items.length === 0 ? (
@@ -79,7 +86,7 @@ export function StudentPartLearnPage() {
             <Link to={`/student/part/${subjectId}/test`} className="font-medium text-brand-700">
               Test
             </Link>{" "}
-            first — then come back here to learn what you missed.
+            first — then come back here to practise what you missed.
           </p>
         </div>
       ) : (

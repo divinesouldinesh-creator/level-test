@@ -99,7 +99,7 @@ export function StudentMasteryPage() {
     void loadDetail();
   }, [masteryId]);
 
-  async function completeLearn() {
+  async function completeLearn(startNow = false) {
     if (!masteryId) return;
     setBusy(true);
     const r = await api(`/api/v1/student/mastery/${masteryId}/learn`, { method: "POST" });
@@ -108,7 +108,8 @@ export function StudentMasteryPage() {
       setErr(r.error ?? "Could not complete learn step");
       return;
     }
-    await loadDetail();
+    if (startNow) await start("PRACTICE");
+    else await loadDetail();
   }
 
   async function start(kind: "PRACTICE" | "RECHECK") {
@@ -192,11 +193,11 @@ export function StudentMasteryPage() {
               type="button"
               onClick={() => {
                 setDone(null);
-                void start("PRACTICE");
+                if (done.kind !== "RECHECK") void start("PRACTICE");
               }}
               className="rounded-lg bg-brand-600 px-5 py-3 text-sm font-semibold text-white"
             >
-              Retry practice
+              {done.kind === "RECHECK" ? "Return to lesson" : "Retry practice"}
             </button>
           )}
           <button
@@ -346,7 +347,7 @@ export function StudentMasteryPage() {
               onClick={() => void start("PRACTICE")}
               className="mt-4 rounded-lg bg-brand-600 px-5 py-3 text-sm font-semibold text-white"
             >
-              Start practice (5 questions, pass ≥70%)
+              Start practice (up to 5 questions, pass ≥70%)
             </button>
           )}
           {detail.nextStep === "recheck" && (

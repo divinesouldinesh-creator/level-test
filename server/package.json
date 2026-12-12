@@ -33,6 +33,8 @@
     "db:ensure-stored-uploads": "tsx scripts/ensure-stored-uploads.ts",
     "db:ensure-principal-actions": "tsx scripts/ensure-principal-actions.ts",
     "db:ensure-principal-role": "tsx scripts/ensure-principal-role.ts",
+    "db:ensure-expenses": "tsx scripts/ensure-expenses.ts",
+    "db:ensure-expense-categories": "tsx scripts/ensure-expense-categories.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

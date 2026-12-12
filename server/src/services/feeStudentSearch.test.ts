@@ -3,7 +3,12 @@ import { it } from "node:test";
 import type { PrismaClient } from "@prisma/client";
 import { classFeeStatus, searchOfficeFeeStudents } from "./fees.js";
 
-function student(id: string, payments: { paidOn: string; amount: number }[], opening = 6000) {
+function student(
+  id: string,
+  payments: { paidOn: string; amount: number }[],
+  opening = 6000,
+  billingMode: "MONTHLY" | "YEARLY" = "MONTHLY"
+) {
   return {
     id,
     fullName: `Student ${id}`,
@@ -12,7 +17,7 @@ function student(id: string, payments: { paidOn: string; amount: number }[], ope
     section: { name: "A" },
     feeMembership: {
       feeAccount: {
-        billingMode: "MONTHLY",
+        billingMode,
         discountEffectiveFrom: null,
         charges: [
           { kind: "OPENING", periodKey: "opening:2026-27", amount: opening },
@@ -58,6 +63,33 @@ it("combines fee, balance and missed-payment filters on both pages across Januar
   assert.deepEqual(report?.students.map((row) => row.studentId), ["C"]);
   const pending = await searchOfficeFeeStudents(db, { pending: "1" });
   assert.deepEqual(pending.students.map((row) => row.id), ["A", "B", "C", "D", "E"]);
+});
+
+it("filters by monthly or yearly account on both pages", async () => {
+  const students = [
+    student("M1", []),
+    student("Y1", [], 6000, "YEARLY"),
+    student("M2", [], 4000),
+    student("Y2", [{ paidOn: "2027-01-10", amount: 6000 }], 6000, "YEARLY"),
+    { ...student("F", []), feeMembership: null },
+  ];
+  const db = {
+    student: { findMany: () => students },
+    section: { findFirst: () => ({ name: "A", schoolClass: { name: "Class 1" } }) },
+  } as unknown as PrismaClient;
+
+  for (const [billingMode, expected] of [
+    ["MONTHLY", ["M1", "M2"]],
+    ["YEARLY", ["Y1", "Y2"]],
+  ] as const) {
+    const office = await searchOfficeFeeStudents(db, { billingMode }, "2027-01-15");
+    assert.deepEqual(office.students.map((row) => row.id), expected);
+    assert.ok(office.students.every((row) => row.billingMode === billingMode));
+  }
+  const yearlyPending = await searchOfficeFeeStudents(db, { billingMode: "YEARLY", pending: "1" }, "2027-01-15");
+  assert.deepEqual(yearlyPending.students.map((row) => row.id), ["Y1"]);
+  const teacher = await classFeeStatus(db, "class", "section", { billingMode: "YEARLY" });
+  assert.deepEqual(teacher?.students.map((row) => row.studentId).sort(), ["Y1", "Y2"]);
 });
 
 it("paginates office results after applying the balance filter", async () => {

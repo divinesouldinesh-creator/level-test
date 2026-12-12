@@ -27,3 +27,48 @@ allprojects {
 task clean(type: Delete) {
     delete rootProject.buildDir
 }
+
+// Windows workaround: on some machines newly created build folders end up with the
+// read-only attribute set. Java/Gradle cannot delete read-only directories on Windows
+// ("Unable to delete directory ... AccessDeniedException"), which breaks rebuilds.
+// Clear the flag on build folders before the build starts and on each task's outputs
+// right before the task runs (that is when Gradle deletes the previous outputs).
+if (System.getProperty('os.name').toLowerCase().contains('windows')) {
+    def clearReadOnlyDirs = { File root ->
+        if (root == null || !root.isDirectory()) {
+            return
+        }
+        try {
+            java.nio.file.Files.walkFileTree(root.toPath(), new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                @Override
+                java.nio.file.FileVisitResult preVisitDirectory(java.nio.file.Path dir, java.nio.file.attribute.BasicFileAttributes attrs) {
+                    try {
+                        def view = java.nio.file.Files.getFileAttributeView(dir, java.nio.file.attribute.DosFileAttributeView)
+                        if (view != null && view.readAttributes().isReadOnly()) {
+                            view.setReadOnly(false)
+                        }
+                    } catch (IOException ignored) {
+                    }
+                    return java.nio.file.FileVisitResult.CONTINUE
+                }
+
+                @Override
+                java.nio.file.FileVisitResult visitFileFailed(java.nio.file.Path file, IOException exc) {
+                    return java.nio.file.FileVisitResult.CONTINUE
+                }
+            })
+        } catch (IOException ignored) {
+        }
+    }
+
+    gradle.taskGraph.whenReady {
+        allprojects.each { p -> clearReadOnlyDirs(p.buildDir) }
+    }
+
+    gradle.taskGraph.beforeTask { Task task ->
+        try {
+            task.outputs.files.files.each { File f -> clearReadOnlyDirs(f) }
+        } catch (Exception ignored) {
+        }
+    }
+}

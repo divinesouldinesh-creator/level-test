@@ -17,6 +17,7 @@ export const feeStudentFiltersSchema = z.object({
   pending: z.enum(["1"]).optional(),
   minBalance: z.string().regex(/^\d{1,15}$/).transform(Number).optional(),
   noPayment: z.enum(["this-month", "last-month", "both"]).optional(),
+  billingMode: z.enum(["MONTHLY", "YEARLY"]).optional(),
 });
 
 export const officeFeeStudentSearchSchema = feeStudentFiltersSchema.extend({
@@ -71,6 +72,40 @@ export const updateFeePaymentSchema = z.object({
   paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   note: z.string().trim().max(300).nullable().optional(),
 });
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((value) => value || null);
+
+export const expenseSchema = z.object({
+  spentOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date"),
+  amount: z.number().int().min(1, "Enter an amount of at least ₹1").max(10_000_000),
+  categoryId: z.string({ required_error: "Choose a category" }).trim().min(1, "Choose a category"),
+  mode: z.enum(["CASH", "UPI", "BANK"]),
+  paidTo: optionalText(120),
+  billNo: optionalText(60),
+  note: optionalText(300),
+});
+
+export const expenseFiltersSchema = z.object({
+  categoryId: z.string().trim().min(1).optional(),
+  mode: z.enum(["CASH", "UPI", "BANK"]).optional(),
+});
+
+const categoryName = z
+  .string()
+  .transform((value) => value.trim().replace(/\s+/g, " "))
+  .pipe(z.string().min(1, "Enter a category name").max(60, "Keep the name to 60 characters or fewer"));
+
+export const createExpenseCategorySchema = z.object({ name: categoryName });
+
+export const updateExpenseCategorySchema = z
+  .object({ name: categoryName.optional(), hidden: z.boolean().optional() })
+  .refine((data) => data.name !== undefined || data.hidden !== undefined, { message: "Nothing to change." });
 
 export const linkSiblingSchema = z.object({
   siblingStudentId: z.string().min(1),

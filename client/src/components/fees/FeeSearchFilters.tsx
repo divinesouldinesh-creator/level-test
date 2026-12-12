@@ -2,15 +2,22 @@ export type FeeSearchFilterValues = {
   pending: boolean;
   minBalance: string;
   noPayment: "" | "this-month" | "last-month" | "both";
+  billingMode: "" | "MONTHLY" | "YEARLY";
 };
 
-export const emptyFeeSearchFilters: FeeSearchFilterValues = { pending: false, minBalance: "", noPayment: "" };
+export const emptyFeeSearchFilters: FeeSearchFilterValues = {
+  pending: false,
+  minBalance: "",
+  noPayment: "",
+  billingMode: "",
+};
 
-export function feeSearchFilterParams({ pending, minBalance, noPayment }: FeeSearchFilterValues) {
+export function feeSearchFilterParams({ pending, minBalance, noPayment, billingMode }: FeeSearchFilterValues) {
   const params = new URLSearchParams();
   if (pending) params.set("pending", "1");
   if (minBalance) params.set("minBalance", minBalance);
   if (noPayment) params.set("noPayment", noPayment);
+  if (billingMode) params.set("billingMode", billingMode);
   return params;
 }
 
@@ -50,6 +57,21 @@ export function FeeSearchFilters({
           <option value="this-month">This month</option>
           <option value="last-month">Last month</option>
           <option value="both">Neither this month nor last month</option>
+        </select>
+      </label>
+      <label className="text-sm text-slate-700">
+        Account type
+        <select
+          className="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 min-h-[44px]"
+          value={value.billingMode}
+          onChange={(event) => onChange({
+            ...value,
+            billingMode: event.target.value as FeeSearchFilterValues["billingMode"],
+          })}
+        >
+          <option value="">All accounts</option>
+          <option value="MONTHLY">Monthly</option>
+          <option value="YEARLY">Yearly</option>
         </select>
       </label>
       <label className="flex min-h-[44px] items-center gap-2 text-sm text-slate-700">

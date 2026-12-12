@@ -89,7 +89,7 @@ type TestResult = {
   maxScore: number;
   percentage: number;
   band: string;
-  topicWise: { topicName: string; correct: number; total: number; percentage: number }[];
+  topicWise: { topicId: string; topicName: string; correct: number; total: number; percentage: number }[];
   strongTopics: string[];
   weakTopics: string[];
   suggestedNextLevelId: string | null;

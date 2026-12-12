@@ -646,6 +646,7 @@ export async function submitMasterySession(
           lastRecheckPct: percentage,
           lastRecheckAt: new Date(),
           learnCompletedAt: null,
+          masteredAt: null,
         },
       });
     }
