@@ -26,7 +26,7 @@ type ProfileInput = {
   student: { fullName: string; schoolClass?: { name: string } | null } | null;
   teacher: { fullName: string } | null;
   admin: { fullName: string } | null;
-  office: { fullName: string } | null;
+  office: { fullName: string; canSeeAccountsSummary?: boolean } | null;
   principal: { fullName: string } | null;
 };
 
@@ -46,7 +46,11 @@ function profileFromUser(user: ProfileInput, className?: string | null) {
     return { type: "admin" as const, fullName: user.admin.fullName };
   }
   if (user.office) {
-    return { type: "office" as const, fullName: user.office.fullName };
+    return {
+      type: "office" as const,
+      fullName: user.office.fullName,
+      canSeeAccountsSummary: Boolean(user.office.canSeeAccountsSummary),
+    };
   }
   if (user.principal) {
     return { type: "principal" as const, fullName: user.principal.fullName };
@@ -71,11 +75,13 @@ async function loadPrincipalProfile(userId: string): Promise<{ fullName: string 
   }
 }
 
-async function loadOfficeProfile(userId: string): Promise<{ fullName: string } | null> {
+async function loadOfficeProfile(
+  userId: string
+): Promise<{ fullName: string; canSeeAccountsSummary: boolean } | null> {
   try {
     return await prisma.office.findUnique({
       where: { userId },
-      select: { fullName: true },
+      select: { fullName: true, canSeeAccountsSummary: true },
     });
   } catch {
     // Office table / role may not be migrated yet

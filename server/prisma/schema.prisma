@@ -81,10 +81,12 @@ model Admin {
 }
 
 model Office {
-  id       String @id @default(cuid())
-  userId   String @unique @map("user_id")
-  fullName String @map("full_name")
-  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                    String  @id @default(cuid())
+  userId                String  @unique @map("user_id")
+  fullName              String  @map("full_name")
+  /// When false, this office login cannot see yearly targets, expenses, spent amounts or cash balance.
+  canSeeAccountsSummary Boolean @default(false) @map("can_see_accounts_summary")
+  user                  User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Principal {

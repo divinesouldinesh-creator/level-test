@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { formatInr, type FeeAccountSnapshot } from "../../fees";
 import { emptyFeeSearchFilters, FeeSearchFilters, feeSearchFilterParams } from "./FeeSearchFilters";
+import { FeeNoPaymentSummary } from "./FeeNoPaymentSummary";
 
 type StudentHit = {
   id: string;
@@ -128,8 +129,15 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [hits, setHits] = useState<StudentHit[]>([]);
   const [filters, setFilters] = useState(emptyFeeSearchFilters);
+  const [noPaymentMonth, setNoPaymentMonth] = useState("");
   const [page, setPage] = useState(1);
   const [matchCount, setMatchCount] = useState<number | null>(null);
+  const [feeSummary, setFeeSummary] = useState<{
+    academicYear: string;
+    className: string | null;
+    studentCount: number;
+    dueCount: number;
+  } | null>(null);
   const [pageSize, setPageSize] = useState(25);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [studentId, setStudentId] = useState("");
@@ -177,6 +185,7 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
         searchGen.current += 1;
         setSearching(false);
         setMatchCount(null);
+        setFeeSummary(null);
         chosenQuery.current = name ?? "";
         setQ(name ?? "");
         setHits([]);
@@ -206,6 +215,7 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
   useEffect(() => {
     setSearchError(null);
     setMatchCount(null);
+    setFeeSummary(null);
     setHits([]);
     if (chosenQuery.current != null && q.trim() === chosenQuery.current.trim()) {
       setSearching(false);
@@ -213,6 +223,7 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
     }
     chosenQuery.current = null;
     const params = feeSearchFilterParams(filters);
+    if (noPaymentMonth) params.set("noPaymentMonth", noPaymentMonth);
     let url = studentSearchUrl(q, classId);
     if (params.toString()) {
       if (q.trim()) params.set("q", q.trim());
@@ -228,12 +239,28 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
     const gen = ++searchGen.current;
     const t = window.setTimeout(() => {
       void (async () => {
-        const r = await api<{ students: StudentHit[]; total?: number; pageSize?: number }>(url);
+        const r = await api<{
+          students: StudentHit[];
+          total?: number;
+          pageSize?: number;
+          academicYear?: string;
+          className?: string | null;
+          studentCount?: number;
+          dueCount?: number;
+        }>(url);
         if (gen !== searchGen.current) return;
         if (r.ok && r.data) {
           setHits(r.data.students);
           setMatchCount(r.data.total ?? null);
           if (r.data.pageSize) setPageSize(r.data.pageSize);
+          if (r.data.academicYear && r.data.studentCount != null && r.data.dueCount != null) {
+            setFeeSummary({
+              academicYear: r.data.academicYear,
+              className: r.data.className ?? null,
+              studentCount: r.data.studentCount,
+              dueCount: r.data.dueCount,
+            });
+          }
         } else {
           setSearchError(r.error ?? "Could not search students");
         }
@@ -249,7 +276,7 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
       searchGen.current += 1;
       setSearching(false);
     };
-  }, [q, classId, filters, page]);
+  }, [q, classId, filters, page, noPaymentMonth]);
 
   useEffect(() => {
     const url = studentSearchUrl(siblingQ, siblingClassId);
@@ -309,6 +336,18 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
       ) : null}
       {err ? <p className="text-sm text-red-600">{err}</p> : null}
 
+      <FeeNoPaymentSummary
+        classes={classes}
+        onShowStudents={(nextClassId, month) => {
+          chosenQuery.current = null;
+          setQ("");
+          setClassId(nextClassId);
+          setFilters(emptyFeeSearchFilters);
+          setNoPaymentMonth(month);
+          setPage(1);
+        }}
+      />
+
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="font-semibold text-slate-900">Find student</h2>
         <p className="text-sm text-slate-600 mt-1">Search by name or student ID, or use the fee filters to find matching accounts.</p>
@@ -321,6 +360,7 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
               onChange={(e) => {
                 chosenQuery.current = null;
                 setPage(1);
+                setNoPaymentMonth("");
                 setClassId(e.target.value);
               }}
             >
@@ -342,6 +382,7 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
               onChange={(e) => {
                 chosenQuery.current = null;
                 setPage(1);
+                setNoPaymentMonth("");
                 setQ(e.target.value);
               }}
             />
@@ -352,11 +393,35 @@ export function FeeAccountPanel({ openStudentId }: { openStudentId?: string | nu
             if (chosenQuery.current !== null) setQ("");
             chosenQuery.current = null;
             setPage(1);
+            setNoPaymentMonth("");
             setFilters(value);
           }} />
         </div>
+        {noPaymentMonth ? (
+          <p className="mt-3 text-sm text-slate-700">
+            Showing students with no payment in {noPaymentMonth} who still owe money.
+            <button
+              type="button"
+              className="ml-2 text-brand-800 hover:underline"
+              onClick={() => {
+                setNoPaymentMonth("");
+                setPage(1);
+              }}
+            >
+              Clear
+            </button>
+          </p>
+        ) : null}
         {searchError ? <p className="mt-2 text-sm text-red-600">{searchError}</p> : null}
         {searching ? <WorkingNote label="Searching…" /> : opening ? <WorkingNote label="Opening account…" /> : null}
+        {feeSummary && matchCount !== null && !searching ? (
+          <p className="mt-3 text-sm text-slate-700">
+            {feeSummary.className ? `${feeSummary.className} · ` : ""}
+            {feeSummary.academicYear}.{" "}
+            <span className="font-medium text-slate-900">{feeSummary.dueCount}</span> still to pay of {feeSummary.studentCount}.
+            {matchCount !== feeSummary.studentCount ? ` Showing ${matchCount} matches.` : null}
+          </p>
+        ) : null}
         {matchCount === 0 ? <p className="mt-2 text-sm text-slate-600">No students match these filters.</p> : null}
         {hits.length > 0 ? (
           <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">

@@ -9,6 +9,7 @@ type OfficeRow = {
   fullName: string;
   email: string;
   password: string;
+  canSeeAccountsSummary: boolean;
 };
 
 type ResetDialog = { officeId: string; fullName: string; password: string };
@@ -20,6 +21,7 @@ export function StaffOfficePanel() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [canSeeAccountsSummary, setCanSeeAccountsSummary] = useState(false);
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const confirmDialog = useConfirmDialog();
@@ -55,6 +57,7 @@ export function StaffOfficePanel() {
         fullName: name.trim(),
         email: email.trim(),
         password: password.trim(),
+        canSeeAccountsSummary,
       },
     });
     setBusy(false);
@@ -65,7 +68,22 @@ export function StaffOfficePanel() {
     setName("");
     setEmail("");
     setPassword("");
+    setCanSeeAccountsSummary(false);
     showToast({ type: "ok", message: "Office account created." });
+    await load();
+  }
+
+  async function setSummaryAccess(row: OfficeRow, canSeeAccountsSummary: boolean) {
+    setBusyId(row.id);
+    const r = await api(`/api/v1/admin/office-users/${row.id}/accounts-summary`, {
+      method: "PATCH",
+      json: { canSeeAccountsSummary },
+    });
+    setBusyId(null);
+    if (!r.ok) {
+      showToast({ type: "err", message: r.error ?? "Could not update accounts summary access" });
+      return;
+    }
     await load();
   }
 
@@ -150,6 +168,18 @@ export function StaffOfficePanel() {
             disabled={busy}
           />
         </div>
+        <label className="mt-3 flex items-center gap-2 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            checked={canSeeAccountsSummary}
+            onChange={(e) => setCanSeeAccountsSummary(e.target.checked)}
+            disabled={busy}
+          />
+          Can see accounts summary
+        </label>
+        <p className="mt-1 text-xs text-slate-500">
+          Lets this login see this year's targets, expenses, spent amounts and cash balance.
+        </p>
         <button
           type="submit"
           disabled={busy || !name.trim() || !email.trim() || password.trim().length < 6}
@@ -166,6 +196,7 @@ export function StaffOfficePanel() {
               <th className="text-left p-3">Name</th>
               <th className="text-left p-3">Email</th>
               <th className="text-left p-3">Password</th>
+              <th className="text-left p-3">Accounts summary</th>
               <th className="text-right p-3">Actions</th>
             </tr>
           </thead>
@@ -175,6 +206,17 @@ export function StaffOfficePanel() {
                 <td className="p-3">{o.fullName}</td>
                 <td className="p-3">{o.email}</td>
                 <td className="p-3 font-mono text-xs">{o.password || "—"}</td>
+                <td className="p-3">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={o.canSeeAccountsSummary}
+                      disabled={busyId === o.id}
+                      onChange={(e) => void setSummaryAccess(o, e.target.checked)}
+                    />
+                    {o.canSeeAccountsSummary ? "Shown" : "Hidden"}
+                  </label>
+                </td>
                 <td className="p-3">
                   <div className="flex justify-end gap-2">
                     <button
@@ -212,7 +254,7 @@ export function StaffOfficePanel() {
             ))}
             {rows.length === 0 ? (
               <tr>
-                <td className="p-3 text-slate-500" colSpan={4}>
+                <td className="p-3 text-slate-500" colSpan={5}>
                   No office users yet.
                 </td>
               </tr>

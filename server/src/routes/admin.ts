@@ -2696,6 +2696,7 @@ router.post("/office-users", async (req, res) => {
     email: z.string().email(),
     password: z.string().min(6),
     fullName: z.string().min(1),
+    canSeeAccountsSummary: z.boolean().optional().default(false),
   });
   const p = schema.safeParse(req.body);
   if (!p.success) return res.status(400).json(p.error.flatten());
@@ -2710,7 +2711,12 @@ router.post("/office-users", async (req, res) => {
         passwordHash,
         passwordPlain: p.data.password,
         role: "OFFICE",
-        office: { create: { fullName: p.data.fullName.trim() } },
+        office: {
+          create: {
+            fullName: p.data.fullName.trim(),
+            canSeeAccountsSummary: p.data.canSeeAccountsSummary,
+          },
+        },
       },
       include: { office: true },
     });
@@ -2736,6 +2742,7 @@ router.get("/office-users", async (_req, res) => {
         fullName: o.fullName,
         email: o.user.email ?? "",
         password: o.user.passwordPlain ?? "",
+        canSeeAccountsSummary: o.canSeeAccountsSummary,
       })),
     });
   } catch (err) {
@@ -2744,6 +2751,19 @@ router.get("/office-users", async (_req, res) => {
       error: "Could not load office users. Ensure the Office DB migration has been applied.",
     });
   }
+});
+
+router.patch("/office-users/:officeId/accounts-summary", async (req, res) => {
+  const p = z.object({ canSeeAccountsSummary: z.boolean() }).safeParse(req.body);
+  if (!p.success) return res.status(400).json(p.error.flatten());
+  const office = await prisma.office.findUnique({ where: { id: req.params.officeId }, select: { id: true } });
+  if (!office) return res.status(404).json({ error: "Office user not found" });
+  const updated = await prisma.office.update({
+    where: { id: office.id },
+    data: { canSeeAccountsSummary: p.data.canSeeAccountsSummary },
+    select: { canSeeAccountsSummary: true },
+  });
+  res.json(updated);
 });
 
 router.patch("/office-users/:officeId/reset-password", async (req, res) => {

@@ -23,6 +23,12 @@ export const feeStudentFiltersSchema = z.object({
 export const officeFeeStudentSearchSchema = feeStudentFiltersSchema.extend({
   classId: z.string().min(1).optional(),
   page: z.string().regex(/^[1-9]\d{0,5}$/).transform(Number).optional(),
+  noPaymentMonth: monthPeriodSchema.optional(),
+});
+
+export const noPaymentByClassSchema = z.object({
+  month: monthPeriodSchema.optional(),
+  classId: z.string().min(1).optional(),
 });
 
 export const saveFeeStructuresSchema = z.object({

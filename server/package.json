@@ -35,6 +35,7 @@
     "db:ensure-principal-role": "tsx scripts/ensure-principal-role.ts",
     "db:ensure-expenses": "tsx scripts/ensure-expenses.ts",
     "db:ensure-expense-categories": "tsx scripts/ensure-expense-categories.ts",
+    "db:ensure-office-accounts-summary": "tsx scripts/ensure-office-accounts-summary.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

@@ -1,4 +1,5 @@
 import { useSearchParams } from "react-router-dom";
+import { useAuth } from "../../auth";
 import { FeeCollectionsPanel } from "../../components/fees/FeeCollectionsPanel";
 import { FeeExpensesPanel } from "../../components/fees/FeeExpensesPanel";
 import { OfficeAccountPage } from "./OfficeAccountPage";
@@ -20,7 +21,7 @@ const tabCopy: Record<FeeTab, string> = {
   account: "Search a child and add a sibling if there is one. Transport and the monthly fee are on Collect.",
   structure: "Class rates for this academic year. These are the school amounts before any family discount.",
   expenses: "Record money the school spends, by category and payment mode.",
-  totals: "Fees collected, expenses and the balance between two dates.",
+  totals: "Collections between two dates.",
 };
 
 function feeTab(value: string | null): FeeTab {
@@ -28,8 +29,11 @@ function feeTab(value: string | null): FeeTab {
 }
 
 export function OfficeFeesPage() {
+  const { auth } = useAuth();
+  const canSeeSummary = Boolean(auth.profile?.canSeeAccountsSummary);
   const [params, setParams] = useSearchParams();
-  const tab = feeTab(params.get("tab"));
+  const requested = feeTab(params.get("tab"));
+  const tab = requested === "expenses" && !canSeeSummary ? "collect" : requested;
   const openStudentId = params.get("student");
 
   function selectTab(next: FeeTab) {
@@ -47,7 +51,7 @@ export function OfficeFeesPage() {
       <p className="text-slate-600 mt-1">{tabCopy[tab]}</p>
 
       <div className="mt-4 flex flex-wrap gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
-        {tabs.map(([id, label]) => (
+        {tabs.filter(([id]) => id !== "expenses" || canSeeSummary).map(([id, label]) => (
           <button
             key={id}
             type="button"
@@ -67,8 +71,8 @@ export function OfficeFeesPage() {
         {tab === "collect" ? <OfficeCollectPage embedded /> : null}
         {tab === "account" ? <OfficeAccountPage embedded /> : null}
         {tab === "structure" ? <OfficeFeeStructurePage embedded /> : null}
-        {tab === "expenses" ? <FeeExpensesPanel /> : null}
-        {tab === "totals" ? <FeeCollectionsPanel /> : null}
+        {tab === "expenses" && canSeeSummary ? <FeeExpensesPanel /> : null}
+        {tab === "totals" ? <FeeCollectionsPanel showSummary={canSeeSummary} /> : null}
       </div>
     </div>
   );

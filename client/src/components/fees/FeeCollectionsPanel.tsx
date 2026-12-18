@@ -19,20 +19,94 @@ type CollectionRow = {
   family: string;
 };
 
+type TargetLine = { target: number; received: number; stillToCollect: number };
+
+type Targets = {
+  academicYear: string;
+  month: string;
+  yearly: TargetLine;
+  monthlyThisMonth: TargetLine;
+  monthlyYearToDate: TargetLine;
+  oneTimeTarget: number;
+  monthlyWithOneTime: TargetLine;
+  total: TargetLine;
+  lastYearBalance: number;
+};
+
 type Collections = {
   from: string;
   to: string;
   total: number;
   count: number;
   payments: CollectionRow[];
-  cashFlow: Record<"collected" | "spent" | "net", { total: number; byMode: ModeTotals }>;
+  cashFlow: Record<"collected" | "spent" | "net", { total: number; byMode: ModeTotals }> | null;
 };
 
 function signedInr(n: number): string {
   return n < 0 ? `−${formatInr(-n)}` : formatInr(n);
 }
 
-function CashFlowTable({ cashFlow }: { cashFlow: Collections["cashFlow"] }) {
+function monthName(month: string): string {
+  return new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${month}-01T00:00:00Z`)
+  );
+}
+
+function TargetTable({ targets }: { targets: Targets }) {
+  const rows = [
+    ["Yearly accounts, full year", targets.yearly, false],
+    [`Monthly accounts, ${monthName(targets.month)}`, targets.monthlyThisMonth, false],
+    ["Monthly accounts, April to this month", targets.monthlyYearToDate, false],
+    ["One-time fees this year", null, false],
+    ["Monthly accounts with one-time fees", targets.monthlyWithOneTime, false],
+    ["This year's total", targets.total, true],
+  ] as const;
+  return (
+    <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200">
+      <table className="min-w-full text-sm">
+        <thead className="bg-slate-50 text-left text-slate-600">
+          <tr>
+            <th className="p-2">Academic year {targets.academicYear}</th>
+            <th className="p-2 text-right">Target</th>
+            <th className="p-2 text-right">Received</th>
+            <th className="p-2 text-right">Still to collect</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, line, strong]) => (
+            <tr key={label} className={`border-t border-slate-100 ${strong ? "font-semibold" : ""}`}>
+              <td className="p-2 text-slate-700">{label}</td>
+              <td className="p-2 text-right">{formatInr(line ? line.target : targets.oneTimeTarget)}</td>
+              <td className="p-2 text-right">{line ? formatInr(line.received) : "—"}</td>
+              <td className={`p-2 text-right ${line && line.stillToCollect < 0 ? "text-emerald-700" : line ? "text-rose-700" : ""}`}>
+                {line ? signedInr(line.stillToCollect) : "—"}
+              </td>
+            </tr>
+          ))}
+          <tr className="border-t border-slate-200">
+            <td className="p-2 text-slate-700">Last year's unpaid balance</td>
+            <td className="p-2 text-right">{formatInr(targets.lastYearBalance)}</td>
+            <td className="p-2 text-right text-slate-400">—</td>
+            <td className="p-2 text-right">{formatInr(targets.lastYearBalance)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p className="px-2 py-2 text-xs text-slate-500">
+        This year's total uses April to this month for monthly accounts, so this month is not counted twice.
+        Last year's balance is not included in the targets.
+        One-time fees are the annual, registration, admission and exam amounts actually charged on each account, not the class fee structure. A family that was not charged adds nothing.
+        A receipt is not split between one-time fees and monthly fees. Received on monthly accounts is shown again on the combined monthly line, against monthly fees plus one-time fees.
+        A negative still-to-collect means more was received than the target, usually an advance payment.
+      </p>
+    </div>
+  );
+}
+
+function CashFlowTable({
+  cashFlow,
+}: {
+  cashFlow: Record<"collected" | "spent" | "net", { total: number; byMode: ModeTotals }>;
+}) {
   const lines = [
     ["collected", "Collected"],
     ["spent", "Spent"],
@@ -109,7 +183,7 @@ function rangeLabel(from: string, to: string): string {
   return from === to ? readableDay(from) : `${readableDay(from)} – ${readableDay(to)}`;
 }
 
-export function FeeCollectionsPanel() {
+export function FeeCollectionsPanel({ showSummary = false }: { showSummary?: boolean }) {
   const initial = presetRange("month");
   const [preset, setPreset] = useState<DatePreset>("month");
   const [from, setFrom] = useState(initial.from);
@@ -117,6 +191,8 @@ export function FeeCollectionsPanel() {
   const [data, setData] = useState<Collections | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [modeFilter, setModeFilter] = useState<"" | FeePaymentMode>("");
+  const [targets, setTargets] = useState<Targets | null>(null);
+  const [targetError, setTargetError] = useState<string | null>(null);
 
   const rows = data ? data.payments.filter((payment) => !modeFilter || payment.mode === modeFilter) : [];
   const total = rows.reduce((sum, payment) => sum + payment.amount, 0);
@@ -141,11 +217,36 @@ export function FeeCollectionsPanel() {
     void load(from, to);
   }, [from, to, load]);
 
+  useEffect(() => {
+    if (!showSummary) return;
+    void api<Targets>("/api/v1/admin/fees/targets").then((r) => {
+      if (!r.ok || !r.data) {
+        setTargetError(r.error ?? "Could not load fee targets");
+        return;
+      }
+      setTargets(r.data);
+    });
+  }, [showSummary]);
+
   return (
+    <div className="space-y-4">
+    {showSummary ? (
     <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <h2 className="font-semibold text-slate-900">Totals</h2>
+      <h2 className="font-semibold text-slate-900">This year</h2>
       <p className="text-sm text-slate-600 mt-1">
-        Fees collected, expenses paid and the balance left for each payment mode.
+        Fee target, money received and what is still to collect for the academic year.
+      </p>
+      {targetError ? <p className="mt-3 text-sm text-red-600">{targetError}</p> : null}
+      {targets ? <TargetTable targets={targets} /> : !targetError ? (
+        <p className="mt-3 text-sm text-slate-500">Loading targets…</p>
+      ) : null}
+    </section>
+    ) : null}
+
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h2 className="font-semibold text-slate-900">Collections</h2>
+      <p className="text-sm text-slate-600 mt-1">
+        Fees collected, expenses paid and the balance left for each payment mode, for the dates below.
       </p>
       {error ? <p className="text-sm text-red-600 mt-3">{error}</p> : null}
       <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -212,7 +313,13 @@ export function FeeCollectionsPanel() {
 
       {data ? (
         <>
-          <CashFlowTable cashFlow={data.cashFlow} />
+          {data.cashFlow ? (
+            <CashFlowTable cashFlow={data.cashFlow} />
+          ) : (
+            <p className="mt-4 text-sm text-slate-800">
+              Collected {formatInr(data.total)} · {data.count} {data.count === 1 ? "receipt" : "receipts"}
+            </p>
+          )}
           <h3 className="mt-5 font-medium text-slate-900">Fee receipts</h3>
           <p className="mt-1 text-sm text-slate-800">
             {modeFilter ? `${modeLabel[modeFilter]}: ` : ""}
@@ -258,5 +365,6 @@ export function FeeCollectionsPanel() {
         <p className="mt-3 text-sm text-slate-500">Loading payments…</p>
       )}
     </section>
+    </div>
   );
 }

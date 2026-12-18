@@ -1411,6 +1411,7 @@ type FeeStudentFilters = {
   minBalance?: number;
   noPayment?: "this-month" | "last-month" | "both";
   billingMode?: "MONTHLY" | "YEARLY";
+  noPaymentMonth?: string;
 };
 
 const feeAccountStatusSelect = {
@@ -1439,15 +1440,12 @@ function summarizeFeeAccount(account: FeeStatusAccount | null | undefined, month
     if (charge.kind === "OPENING") lastYearBalance += charge.amount;
   }
   let paid = 0;
-  let paidThisMonth = false;
-  let paidLastMonth = false;
+  const paidMonths = new Set<string>();
   let latest: FeeStatusAccount["payments"][number] | undefined;
   for (const payment of account?.payments ?? []) {
     paid += payment.amount;
     if (payment.amount > 0 && payment.paidOn <= months.today) {
-      const period = monthPeriodKey(payment.paidOn);
-      if (period === months.current) paidThisMonth = true;
-      if (period === months.previous) paidLastMonth = true;
+      paidMonths.add(monthPeriodKey(payment.paidOn));
     }
     if (!latest || payment.paidOn > latest.paidOn ||
         (payment.paidOn === latest.paidOn && payment.id.localeCompare(latest.id) > 0)) latest = payment;
@@ -1458,8 +1456,9 @@ function summarizeFeeAccount(account: FeeStatusAccount | null | undefined, month
     billingMode: account?.billingMode ?? null,
     payments: latest ? [latest] : [],
     hasFeeActivity: Boolean(account && (account.discountEffectiveFrom || account.charges.length || account.payments.length)),
-    paidThisMonth,
-    paidLastMonth,
+    paidMonths,
+    paidThisMonth: paidMonths.has(months.current),
+    paidLastMonth: paidMonths.has(months.previous),
   };
 }
 
@@ -1469,9 +1468,21 @@ function matchesFeeFilters(summary: ReturnType<typeof summarizeFeeAccount>, filt
   if (filters.billingMode && summary.billingMode !== filters.billingMode) return false;
   if (!filters.noPayment) return true;
   if (!summary.hasFeeActivity) return false;
+  // Already paid in full, including a year or months paid in advance.
+  if (summary.balance <= 0) return false;
   if (filters.noPayment !== "last-month" && summary.paidThisMonth) return false;
   if (filters.noPayment !== "this-month" && summary.paidLastMonth) return false;
   return true;
+}
+
+/** Still owes money today, and made no payment dated in the chosen month. */
+function unpaidInMonth(summary: ReturnType<typeof summarizeFeeAccount>, month: string) {
+  return summary.hasFeeActivity && summary.balance > 0 && !summary.paidMonths.has(month);
+}
+
+function unpaidPercent(unpaid: number, students: number) {
+  if (students <= 0) return 0;
+  return Math.round((unpaid / students) * 1000) / 10;
 }
 
 function studentNameOrId(q?: string): Prisma.StudentWhereInput {
@@ -1487,33 +1498,47 @@ function studentNameOrId(q?: string): Prisma.StudentWhereInput {
 /** Search fee balances without opening accounts or changing the ledger. */
 export async function searchOfficeFeeStudents(
   db: PrismaClient,
-  filters: FeeStudentFilters & { classId?: string; page?: number },
+  filters: FeeStudentFilters & { classId?: string; page?: number; noPaymentMonth?: string },
   today = istDayKey()
 ) {
   const months = feeSearchMonths(today);
-  const students = await db.student.findMany({
-    where: {
-      ...studentNameOrId(filters.q),
-      ...(filters.classId ? { classId: filters.classId } : {}),
-      feeMembership: { isNot: null },
-    },
-    orderBy: [{ fullName: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      fullName: true,
-      user: { select: { studentLoginId: true } },
-      schoolClass: { select: { name: true } },
-      section: { select: { name: true } },
-      feeMembership: { select: { feeAccount: { select: feeAccountStatusSelect } } },
-    },
-  });
+  const [students, schoolClass] = await Promise.all([
+    db.student.findMany({
+      where: {
+        ...(filters.classId ? { classId: filters.classId } : {}),
+        feeMembership: { isNot: null },
+      },
+      orderBy: [{ fullName: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        fullName: true,
+        user: { select: { studentLoginId: true } },
+        schoolClass: { select: { name: true } },
+        section: { select: { name: true } },
+        feeMembership: { select: { feeAccount: { select: feeAccountStatusSelect } } },
+      },
+    }),
+    filters.classId
+      ? db.schoolClass.findUnique({ where: { id: filters.classId }, select: { name: true } })
+      : Promise.resolve(null),
+  ]);
   const pageSize = 25;
   const offset = ((filters.page ?? 1) - 1) * pageSize;
   const results = [];
+  const q = filters.q?.toLowerCase();
   let total = 0;
+  let studentCount = 0;
+  let dueCount = 0;
   for (const student of students) {
     const summary = summarizeFeeAccount(student.feeMembership?.feeAccount, months);
-    if (!summary.hasFeeActivity || !matchesFeeFilters(summary, filters)) continue;
+    if (!summary.hasFeeActivity) continue;
+    studentCount += 1;
+    if (summary.balance > 0) dueCount += 1;
+    const name = student.fullName.toLowerCase();
+    const loginId = student.user.studentLoginId?.toLowerCase() ?? "";
+    if (q && !name.includes(q) && !loginId.includes(q)) continue;
+    if (!matchesFeeFilters(summary, filters)) continue;
+    if (filters.noPaymentMonth && !unpaidInMonth(summary, filters.noPaymentMonth)) continue;
     total += 1;
     if (total <= offset || results.length >= pageSize) continue;
     results.push({
@@ -1526,7 +1551,144 @@ export async function searchOfficeFeeStudents(
       billingMode: summary.billingMode,
     });
   }
-  return { students: results, total, pageSize };
+  return {
+    students: results,
+    total,
+    pageSize,
+    academicYear: academicYearKey(today),
+    className: schoolClass?.name ?? null,
+    studentCount,
+    dueCount,
+  };
+}
+
+/**
+ * Share of each class that still owes money and made no payment in the chosen month.
+ * Uses today's balance, even for an earlier month. Does not change the ledger.
+ */
+export async function noPaymentByClass(
+  db: PrismaClient,
+  filters: { month?: string; classId?: string } = {},
+  today = istDayKey()
+) {
+  const month = filters.month ?? monthPeriodKey(today);
+  const months = feeSearchMonths(today);
+  const students = await db.student.findMany({
+    where: {
+      feeMembership: { isNot: null },
+      ...(filters.classId ? { classId: filters.classId } : {}),
+    },
+    select: {
+      classId: true,
+      schoolClass: { select: { name: true } },
+      feeMembership: { select: { feeAccount: { select: feeAccountStatusSelect } } },
+    },
+  });
+
+  const byClass = new Map<string, { classId: string; className: string; studentCount: number; unpaidCount: number }>();
+  for (const student of students) {
+    const summary = summarizeFeeAccount(student.feeMembership?.feeAccount, months);
+    if (!summary.hasFeeActivity) continue;
+    const row = byClass.get(student.classId) ?? {
+      classId: student.classId,
+      className: student.schoolClass.name,
+      studentCount: 0,
+      unpaidCount: 0,
+    };
+    row.studentCount += 1;
+    if (unpaidInMonth(summary, month)) row.unpaidCount += 1;
+    byClass.set(student.classId, row);
+  }
+
+  const classes = [...byClass.values()]
+    .sort((a, b) => a.className.localeCompare(b.className, undefined, { numeric: true }))
+    .map((row) => ({ ...row, percent: unpaidPercent(row.unpaidCount, row.studentCount) }));
+  const studentCount = classes.reduce((sum, row) => sum + row.studentCount, 0);
+  const unpaidCount = classes.reduce((sum, row) => sum + row.unpaidCount, 0);
+  return {
+    month,
+    academicYear: academicYearKey(today),
+    classes,
+    total: { studentCount, unpaidCount, percent: unpaidPercent(unpaidCount, studentCount) },
+  };
+}
+
+type TargetLine = { target: number; received: number; stillToCollect: number };
+
+function targetLine(target: number, received: number): TargetLine {
+  return { target, received, stillToCollect: target - received };
+}
+
+/**
+ * This year's fee target and money received, split by yearly and monthly accounts.
+ * Last year's opening balance is reported separately. Does not change the ledger.
+ */
+export async function feeTargetSummary(db: PrismaClient, today = istDayKey()) {
+  const academicYear = academicYearKey(today);
+  const yearStart = `${academicYear.slice(0, 4)}-04-01`;
+  const currentMonth = monthPeriodKey(today);
+  const monthsSoFar = new Set(sessionMonthKeys(academicYear).filter((month) => month <= currentMonth));
+
+  const accounts = await db.feeAccount.findMany({
+    select: {
+      billingMode: true,
+      charges: { select: { kind: true, periodKey: true, amount: true } },
+      payments: { select: { amount: true, paidOn: true } },
+    },
+  });
+
+  let yearlyTarget = 0;
+  let yearlyReceived = 0;
+  let monthlyThisMonthTarget = 0;
+  let monthlyYearTarget = 0;
+  let monthlyThisMonthReceived = 0;
+  let monthlyYearReceived = 0;
+  let oneTimeTarget = 0;
+  let lastYearBalance = 0;
+  const oneTimeKinds = new Set(["ANNUAL", "REGISTRATION", "ADMISSION", "EXAM"]);
+
+  for (const account of accounts) {
+    for (const charge of account.charges) {
+      if (charge.kind === "OPENING") lastYearBalance += charge.amount;
+      if (account.billingMode === "YEARLY" && charge.kind === "YEARLY" && charge.periodKey === academicYear) {
+        yearlyTarget += charge.amount;
+      }
+      if (account.billingMode === "MONTHLY" && charge.kind === "MONTHLY" && monthsSoFar.has(charge.periodKey)) {
+        monthlyYearTarget += charge.amount;
+        if (charge.periodKey === currentMonth) monthlyThisMonthTarget += charge.amount;
+      }
+      // Use the amount actually posted on the account, including nil. Class rates are not used.
+      if (oneTimeKinds.has(charge.kind) && charge.periodKey === academicYear) oneTimeTarget += charge.amount;
+    }
+    for (const payment of account.payments) {
+      if (payment.amount <= 0 || payment.paidOn < yearStart || payment.paidOn > today) continue;
+      if (account.billingMode === "YEARLY") yearlyReceived += payment.amount;
+      else {
+        monthlyYearReceived += payment.amount;
+        if (monthPeriodKey(payment.paidOn) === currentMonth) monthlyThisMonthReceived += payment.amount;
+      }
+    }
+  }
+
+  const yearly = targetLine(yearlyTarget, yearlyReceived);
+  const monthlyThisMonth = targetLine(monthlyThisMonthTarget, monthlyThisMonthReceived);
+  const monthlyYearToDate = targetLine(monthlyYearTarget, monthlyYearReceived);
+  return {
+    academicYear,
+    month: currentMonth,
+    yearly,
+    monthlyThisMonth,
+    monthlyYearToDate,
+    oneTimeTarget,
+    // Payments on monthly accounts are not split between monthly fees and one-time fees.
+    monthlyWithOneTime: targetLine(monthlyYearTarget + oneTimeTarget, monthlyYearReceived),
+    // This month is already inside April to this month, so the total uses the year-to-date monthly figure.
+    total: targetLine(
+      yearly.target + monthlyYearTarget + oneTimeTarget,
+      yearly.received + monthlyYearReceived
+    ),
+    lastYearBalance,
+  };
 }
 
 /** Read-only fee status for one class section. Does not post or change charges. */

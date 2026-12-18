@@ -16,6 +16,8 @@ import {
   listFeeCollections,
   listFeeStructures,
   monthPeriodKey,
+  feeTargetSummary,
+  noPaymentByClass,
   saveFamilyAccount,
   setLastYearBalance,
   saveFamilyBilling,
@@ -47,6 +49,7 @@ import {
   lastYearBalanceSchema,
   linkSiblingSchema,
   manualChargeSchema,
+  noPaymentByClassSchema,
   officeFeeStudentSearchSchema,
   saveFeeStructuresSchema,
   transportSchema,
@@ -69,6 +72,15 @@ function asyncHandler(fn: (req: Request, res: Response) => Promise<unknown>) {
       next(err);
     });
   };
+}
+
+async function canSeeAccountsSummary(userId: string | undefined) {
+  if (!userId) return false;
+  const office = await prisma.office.findUnique({
+    where: { userId },
+    select: { canSeeAccountsSummary: true },
+  });
+  return Boolean(office?.canSeeAccountsSummary);
 }
 
 const dayKey = /^\d{4}-\d{2}-\d{2}$/;
@@ -98,16 +110,41 @@ function dayRange(req: Request): { from: string; to: string } | { error: string 
   return { from, to };
 }
 
+router.use(async (req, res, next) => {
+  const pathOnly = req.path.split("?")[0] || "/";
+  const guarded =
+    pathOnly === "/fees/targets" ||
+    pathOnly === "/fees/expenses" ||
+    pathOnly.startsWith("/fees/expenses/") ||
+    pathOnly === "/fees/expense-categories" ||
+    pathOnly.startsWith("/fees/expense-categories/");
+  if (!guarded) {
+    next();
+    return;
+  }
+  try {
+    if (await canSeeAccountsSummary(req.user?.sub)) {
+      next();
+      return;
+    }
+    res.status(403).json({ error: "This login cannot see the accounts summary." });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get(
   "/fees/collections",
   asyncHandler(async (req, res) => {
     const range = dayRange(req);
     if ("error" in range) return res.status(400).json({ error: range.error });
-    const [collections, cashFlow] = await Promise.all([
-      listFeeCollections(prisma, range.from, range.to),
-      cashFlowSummary(prisma, range.from, range.to),
-    ]);
-    res.json({ ...collections, cashFlow });
+    const showSummary = await canSeeAccountsSummary(req.user?.sub);
+    const collections = await listFeeCollections(prisma, range.from, range.to);
+    if (!showSummary) {
+      res.json({ ...collections, cashFlow: null });
+      return;
+    }
+    res.json({ ...collections, cashFlow: await cashFlowSummary(prisma, range.from, range.to) });
   })
 );
 
@@ -206,6 +243,26 @@ router.put(
       parsed.data.transportRatePerKm
     );
     res.json(data);
+  })
+);
+
+router.get(
+  "/fees/targets",
+  asyncHandler(async (_req, res) => {
+    res.json(await feeTargetSummary(prisma));
+  })
+);
+
+router.get(
+  "/fees/no-payment-by-class",
+  asyncHandler(async (req, res) => {
+    const parsed = noPaymentByClassSchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: "Choose a month like 2026-12." });
+    const today = istDayKey();
+    if (parsed.data.month && parsed.data.month > monthPeriodKey(today)) {
+      return res.status(400).json({ error: "Choose this month or an earlier month." });
+    }
+    res.json(await noPaymentByClass(prisma, parsed.data, today));
   })
 );
 

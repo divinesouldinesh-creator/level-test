@@ -10,6 +10,7 @@ export type AuthState = {
     fullName?: string;
     studentId?: string;
     className?: string;
+    canSeeAccountsSummary?: boolean;
   } | null;
 };
 
@@ -39,13 +40,14 @@ function decodeJwtPayload(token: string): { role?: unknown; exp?: unknown } | nu
 }
 
 function profileFromLogin(
-  p: { fullName?: string; studentId?: string; className?: string } | null
+  p: { fullName?: string; studentId?: string; className?: string; canSeeAccountsSummary?: boolean } | null
 ): AuthState["profile"] {
   if (!p) return null;
   return {
     fullName: p.fullName,
     studentId: p.studentId,
     className: p.className,
+    canSeeAccountsSummary: p.canSeeAccountsSummary,
   };
 }
 
@@ -95,7 +97,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     const r = await api<{
       role: Role;
-      profile: { type: string; fullName: string; studentId?: string; className?: string } | null;
+      profile: {
+        type: string;
+        fullName: string;
+        studentId?: string;
+        className?: string;
+        canSeeAccountsSummary?: boolean;
+      } | null;
     }>("/api/v1/auth/me");
     if (!r.ok || !r.data) {
       setToken(null);
