@@ -112,12 +112,7 @@ function dayRange(req: Request): { from: string; to: string } | { error: string 
 
 router.use(async (req, res, next) => {
   const pathOnly = req.path.split("?")[0] || "/";
-  const guarded =
-    pathOnly === "/fees/targets" ||
-    pathOnly === "/fees/expenses" ||
-    pathOnly.startsWith("/fees/expenses/") ||
-    pathOnly === "/fees/expense-categories" ||
-    pathOnly.startsWith("/fees/expense-categories/");
+  const guarded = pathOnly === "/fees/targets";
   if (!guarded) {
     next();
     return;
@@ -155,7 +150,12 @@ router.get(
     if ("error" in range) return res.status(400).json({ error: range.error });
     const filters = expenseFiltersSchema.safeParse(req.query);
     if (!filters.success) return res.status(400).json({ error: "Invalid expense filters." });
-    res.json(await listExpenses(prisma, range.from, range.to, filters.data));
+    const result = await listExpenses(prisma, range.from, range.to, filters.data);
+    if (await canSeeAccountsSummary(req.user?.sub)) {
+      res.json(result);
+      return;
+    }
+    res.json({ ...result, total: null, byMode: null });
   })
 );
 

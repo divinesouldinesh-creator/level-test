@@ -178,7 +178,7 @@ export function StaffOfficePanel() {
           Can see accounts summary
         </label>
         <p className="mt-1 text-xs text-slate-500">
-          Lets this login see this year's targets, expenses, spent amounts and cash balance.
+          Lets this login see this year's targets, expense totals, spent amounts and cash balance.
         </p>
         <button
           type="submit"

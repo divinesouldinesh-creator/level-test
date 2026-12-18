@@ -15,9 +15,9 @@ import {
 type ExpenseList = {
   from: string;
   to: string;
-  total: number;
+  total: number | null;
   count: number;
-  byMode: ModeTotals;
+  byMode: ModeTotals | null;
   expenses: Expense[];
 };
 
@@ -178,7 +178,7 @@ function ManageCategories({
   );
 }
 
-export function FeeExpensesPanel() {
+export function FeeExpensesPanel({ showTotals = false }: { showTotals?: boolean }) {
   const initial = monthBounds(istToday());
   const [month, setMonth] = useState(initial.month);
   const [from, setFrom] = useState(initial.from);
@@ -541,12 +541,20 @@ export function FeeExpensesPanel() {
 
         {data ? (
           <>
-            <p className="mt-4 text-sm text-slate-800">
-              Spent {formatInr(data.total)} · {data.count} {data.count === 1 ? "expense" : "expenses"}
-            </p>
-            <p className="mt-1 text-sm text-slate-600">
-              {paymentModes.map((mode) => `${paymentModeLabel[mode]} ${formatInr(data.byMode[mode])}`).join(" · ")}
-            </p>
+            {showTotals && data.total != null && data.byMode ? (
+              <>
+                <p className="mt-4 text-sm text-slate-800">
+                  Spent {formatInr(data.total)} · {data.count} {data.count === 1 ? "expense" : "expenses"}
+                </p>
+                <p className="mt-1 text-sm text-slate-600">
+                  {paymentModes.map((mode) => `${paymentModeLabel[mode]} ${formatInr(data.byMode![mode])}`).join(" · ")}
+                </p>
+              </>
+            ) : (
+              <p className="mt-4 text-sm text-slate-600">
+                {data.count} {data.count === 1 ? "expense" : "expenses"}
+              </p>
+            )}
             <div className="mt-3 overflow-x-auto">
               <table className="min-w-full text-sm">
                 <thead className="bg-slate-50 text-left text-slate-600">

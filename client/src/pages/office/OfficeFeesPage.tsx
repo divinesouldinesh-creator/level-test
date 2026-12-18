@@ -33,7 +33,7 @@ export function OfficeFeesPage() {
   const canSeeSummary = Boolean(auth.profile?.canSeeAccountsSummary);
   const [params, setParams] = useSearchParams();
   const requested = feeTab(params.get("tab"));
-  const tab = requested === "expenses" && !canSeeSummary ? "collect" : requested;
+  const tab = requested;
   const openStudentId = params.get("student");
 
   function selectTab(next: FeeTab) {
@@ -51,7 +51,7 @@ export function OfficeFeesPage() {
       <p className="text-slate-600 mt-1">{tabCopy[tab]}</p>
 
       <div className="mt-4 flex flex-wrap gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
-        {tabs.filter(([id]) => id !== "expenses" || canSeeSummary).map(([id, label]) => (
+        {tabs.map(([id, label]) => (
           <button
             key={id}
             type="button"
@@ -71,7 +71,7 @@ export function OfficeFeesPage() {
         {tab === "collect" ? <OfficeCollectPage embedded /> : null}
         {tab === "account" ? <OfficeAccountPage embedded /> : null}
         {tab === "structure" ? <OfficeFeeStructurePage embedded /> : null}
-        {tab === "expenses" && canSeeSummary ? <FeeExpensesPanel /> : null}
+        {tab === "expenses" ? <FeeExpensesPanel showTotals={canSeeSummary} /> : null}
         {tab === "totals" ? <FeeCollectionsPanel showSummary={canSeeSummary} /> : null}
       </div>
     </div>
