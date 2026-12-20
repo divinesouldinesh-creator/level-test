@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import { AppShell } from "../../components/AppShell";
 import { AttendanceRangeFilters } from "../../components/AttendanceRangeFilters";
 import { api } from "../../api";
@@ -17,6 +18,9 @@ import { certificateMediaUrl, fetchSchoolBranding, type SchoolBranding } from ".
 import { studentNav } from "../../studentNav";
 
 type AttendanceStatus = "PRESENT" | "ABSENT";
+
+/** Android WebView cannot open print windows, so certificates are web-only for now. */
+const isNativeApp = Capacitor.isNativePlatform();
 type AttendanceReport = {
   student: {
     id: string;
@@ -315,15 +319,22 @@ export function StudentAttendancePage() {
                 {formatMonthLabel(certMonth)}
               </p>
             </div>
-            <button
-              type="button"
-              className="rounded-lg bg-gradient-to-r from-indigo-600 to-violet-600 text-white px-4 py-2 text-sm font-medium shadow-sm hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50"
-              disabled={monthLoading || !monthPerfect}
-              onClick={downloadCertificate}
-            >
-              {monthLoading ? "Checking…" : "Download certificate"}
-            </button>
+            {isNativeApp ? null : (
+              <button
+                type="button"
+                className="rounded-lg bg-gradient-to-r from-indigo-600 to-violet-600 text-white px-4 py-2 text-sm font-medium shadow-sm hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50"
+                disabled={monthLoading || !monthPerfect}
+                onClick={downloadCertificate}
+              >
+                {monthLoading ? "Checking…" : "Download certificate"}
+              </button>
+            )}
           </div>
+          {isNativeApp ? (
+            <p className="text-sm rounded-lg px-3 py-2 border text-slate-700 bg-slate-50 border-slate-200">
+              To download or print the certificate, log in on the school website from a computer or phone browser.
+            </p>
+          ) : null}
           {!monthLoading && monthReport ? (
             <p className="text-sm text-slate-600">
               {formatMonthLabel(certMonth)}: {monthReport.summary.present} present ·{" "}

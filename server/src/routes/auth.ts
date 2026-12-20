@@ -106,7 +106,7 @@ router.post("/login", async (req, res) => {
     let user = null;
     if (studentId) {
       user = await prisma.user.findFirst({
-        where: { studentLoginId: studentId, role: "STUDENT" },
+        where: { studentLoginId: { equals: studentId, mode: "insensitive" }, role: "STUDENT" },
         include: { student: { include: { schoolClass: true } }, teacher: true, admin: true },
       });
     } else if (email) {

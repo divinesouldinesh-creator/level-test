@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api, setToken } from "../api";
-import { useAuth, type Role } from "../auth";
+import { CHOOSE_STUDENT_PATH, ROLE_HOME, useAuth, type Role } from "../auth";
 
 export function LoginPage() {
   const nav = useNavigate();
-  const { applySession } = useAuth();
+  const [params] = useSearchParams();
+  const addingStudent = params.has("add");
+  const { auth, savedStudents, applySession } = useAuth();
   const [mode, setMode] = useState<"student" | "staff">("student");
   const [studentId, setStudentId] = useState("");
   const [email, setEmail] = useState("");
@@ -42,47 +44,39 @@ export function LoginPage() {
     }
     setToken(r.data.token);
     applySession(r.data.user.role, r.data.user.profile ?? null);
-    const role = r.data.user.role;
-    if (role === "STUDENT") nav("/student");
-    else if (role === "TEACHER") nav("/teacher");
-    else if (role === "ADMIN") nav("/admin");
-    else if (role === "OFFICE") nav("/office");
-    else if (role === "PRINCIPAL") nav("/principal");
+    nav(ROLE_HOME[r.data.user.role], { replace: true });
+  }
+
+  if (auth.role) {
+    return <Navigate to={ROLE_HOME[auth.role]} replace />;
+  }
+  if (savedStudents.length > 0 && !addingStudent) {
+    return <Navigate to={CHOOSE_STUDENT_PATH} replace />;
   }
 
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center p-4 bg-gradient-to-b from-brand-50 to-slate-100">
-      <div className="w-full max-w-md rounded-2xl bg-white shadow-lg border border-slate-100 p-6 md:p-8">
-        <h1 className="text-2xl font-bold text-brand-900 text-center">Level Test</h1>
-        <p className="text-slate-600 text-center mt-2 text-sm">School assessment — find weak topics</p>
-
-        <p className="mt-4 text-xs text-slate-500 text-center leading-relaxed">
-          <strong className="text-slate-600">Students:</strong> use your printed student ID here (e.g.{" "}
-          <span className="font-mono">C12001</span>), not email.{" "}
-          <strong className="text-slate-600">Teachers / office / admins:</strong> switch to the other tab and
-          sign in with your school email.
-        </p>
-
-        <div className="flex gap-2 mt-6">
-          <button
-            type="button"
-            className={`flex-1 rounded-lg py-3 text-base font-medium min-h-[48px] ${
-              mode === "student" ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-700"
-            }`}
-            onClick={() => setMode("student")}
-          >
-            Student
-          </button>
-          <button
-            type="button"
-            className={`flex-1 rounded-lg py-3 text-base font-medium min-h-[48px] ${
-              mode === "staff" ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-700"
-            }`}
-            onClick={() => setMode("staff")}
-          >
-            Staff
-          </button>
+    <div
+      className="min-h-dvh flex flex-col items-center justify-center p-4 bg-gradient-to-b from-brand-50 to-slate-100"
+      style={{ paddingTop: "max(1rem, env(safe-area-inset-top))", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
+    >
+      {savedStudents.length > 0 ? (
+        <div className="w-full max-w-md mb-3">
+          <Link to={CHOOSE_STUDENT_PATH} replace className="text-sm font-medium text-brand-700">
+            ← Back to choose child
+          </Link>
         </div>
+      ) : null}
+      <div className="w-full max-w-md rounded-2xl bg-white shadow-lg border border-slate-100 p-6 md:p-8">
+        <h1 className="text-2xl font-bold text-brand-900 text-center">
+          {addingStudent ? "Add another child" : mode === "staff" ? "Staff sign in" : "Level Test"}
+        </h1>
+        <p className="text-slate-600 text-center mt-2 text-sm">
+          {addingStudent
+            ? "Log in with the other child's student ID. Both stay saved on this phone."
+            : mode === "staff"
+              ? "Teachers, office, principal, and admin sign in with school email."
+              : "Use your printed student ID (e.g. C12001) to sign in."}
+        </p>
 
         <form onSubmit={submit} className="mt-6 space-y-4">
           {mode === "student" ? (
@@ -93,6 +87,9 @@ export function LoginPage() {
                 value={studentId}
                 onChange={(e) => setStudentId(e.target.value)}
                 autoComplete="username"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
                 required
               />
             </label>
@@ -168,7 +165,27 @@ export function LoginPage() {
           >
             {busy ? "Signing in…" : "Sign in"}
           </button>
+          {mode === "student" ? (
+            <p className="text-xs text-slate-500 text-center">
+              Forgot your ID or password? Ask your class teacher or school office.
+            </p>
+          ) : null}
         </form>
+
+        {!addingStudent ? (
+          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setErr(null);
+                setMode(mode === "student" ? "staff" : "student");
+              }}
+              className="text-xs font-medium text-slate-500 hover:text-brand-700 py-1 px-2"
+            >
+              {mode === "student" ? "Staff member? Sign in with email" : "← Back to Student sign in"}
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -17,6 +17,14 @@ export function setToken(t: string | null): void {
   else localStorage.removeItem("token");
 }
 
+/** Long enough for a sleeping server to wake up. File uploads (admin imports) can run far longer, so they get no timeout. */
+const REQUEST_TIMEOUT_MS = 120_000;
+const NETWORK_ERROR = "Could not reach the server. Check your internet connection and try again.";
+
+function timeoutSignal(ms: number): AbortSignal | undefined {
+  return typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(ms) : undefined;
+}
+
 export async function api<T = unknown>(
   path: string,
   init?: RequestInit & { json?: unknown }
@@ -31,8 +39,19 @@ export async function api<T = unknown>(
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(init.json);
   }
-  const res = await fetch(`${base}${path}`, { ...init, headers, body });
-  const text = await res.text();
+  let res: Response;
+  let text: string;
+  try {
+    res = await fetch(`${base}${path}`, {
+      ...init,
+      headers,
+      body,
+      signal: init?.signal ?? (body instanceof FormData ? undefined : timeoutSignal(REQUEST_TIMEOUT_MS)),
+    });
+    text = await res.text();
+  } catch {
+    return { ok: false, error: NETWORK_ERROR, status: 0 };
+  }
   let data: T | undefined;
   try {
     data = text ? (JSON.parse(text) as T) : undefined;

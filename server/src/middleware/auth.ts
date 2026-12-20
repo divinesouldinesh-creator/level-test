@@ -10,7 +10,9 @@ export type JwtPayload = {
 };
 
 export function signToken(userId: string, role: Role): string {
-  return jwt.sign({ sub: userId, role }, JWT_SECRET, { expiresIn: "7d" });
+  // Students stay signed in on shared family phones; staff sessions stay short.
+  const expiresIn = role === "STUDENT" ? "90d" : "7d";
+  return jwt.sign({ sub: userId, role }, JWT_SECRET, { expiresIn });
 }
 
 export function authMiddleware(req: Request, res: Response, next: NextFunction): void {

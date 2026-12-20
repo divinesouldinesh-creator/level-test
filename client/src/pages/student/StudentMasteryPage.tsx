@@ -84,6 +84,10 @@ export function StudentMasteryPage() {
   const [idx, setIdx] = useState(0);
   const [done, setDone] = useState<DoneState | null>(null);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [idx]);
+
   async function loadDetail() {
     if (!masteryId) return;
     const r = await api<MasteryDetail>(`/api/v1/student/mastery/${masteryId}`);

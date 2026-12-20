@@ -1,6 +1,9 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Route, Routes, useSearchParams } from "react-router-dom";
-import { AuthProvider, useAuth } from "./auth";
+import { App as CapacitorApp } from "@capacitor/app";
+import { Capacitor } from "@capacitor/core";
+import { getToken } from "./api";
+import { AuthProvider, CHOOSE_STUDENT_PATH, homePathFor, ROLE_HOME, useAuth } from "./auth";
 import { LoginPage } from "./pages/LoginPage";
 
 const AdminLayout = lazy(() =>
@@ -48,6 +51,9 @@ const StudentDailyChallengePage = lazy(() =>
 );
 const StudentMasteryPage = lazy(() =>
   import("./pages/student/StudentMasteryPage").then((m) => ({ default: m.StudentMasteryPage }))
+);
+const StudentChoosePage = lazy(() =>
+  import("./pages/student/StudentChoosePage").then((m) => ({ default: m.StudentChoosePage }))
 );
 const StudentAttendancePage = lazy(() =>
   import("./pages/student/StudentAttendancePage").then((m) => ({ default: m.StudentAttendancePage }))
@@ -153,11 +159,46 @@ function OfficeFeeRedirect({ tab }: { tab: string }) {
   return <Navigate to={`/office/fees?${next.toString()}`} replace />;
 }
 
+function HomeRedirect() {
+  const { auth, savedStudents } = useAuth();
+  if (auth.role) return <Navigate to={homePathFor(auth.role, savedStudents)} replace />;
+  return <Navigate to={savedStudents.length ? CHOOSE_STUDENT_PATH : "/login"} replace />;
+}
+
+const EXIT_PATHS = new Set(["/login", CHOOSE_STUDENT_PATH, ...Object.values(ROLE_HOME)]);
+
+function isExitScreen(): boolean {
+  const { pathname, search } = window.location;
+  // Adding another child from the picker: back should return to the picker.
+  if (pathname === "/login" && new URLSearchParams(search).has("add")) return false;
+  // Opened "Switch child" from inside the app: back returns to the current child.
+  if (pathname === CHOOSE_STUDENT_PATH && getToken()) return false;
+  return EXIT_PATHS.has(pathname);
+}
+
+function useAndroidBackButton() {
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const handle = CapacitorApp.addListener("backButton", ({ canGoBack }) => {
+      if (!canGoBack || isExitScreen()) {
+        void CapacitorApp.exitApp();
+      } else {
+        window.history.back();
+      }
+    });
+    return () => {
+      void handle.then((h) => h.remove());
+    };
+  }, []);
+}
+
 function AppRoutes() {
+  useAndroidBackButton();
   return (
     <Suspense fallback={<PageFallback />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path={CHOOSE_STUDENT_PATH} element={<StudentChoosePage />} />
         <Route
           path="/student"
           element={
@@ -383,7 +424,7 @@ function AppRoutes() {
             }
           />
         </Route>
-        <Route path="/" element={<Navigate to="/login" replace />} />
+        <Route path="/" element={<HomeRedirect />} />
       </Routes>
     </Suspense>
   );

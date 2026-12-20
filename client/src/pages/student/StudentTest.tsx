@@ -187,6 +187,10 @@ export function StudentTest() {
   const [allowSkip, setAllowSkip] = useState(false);
 
   useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [idx]);
+
+  useEffect(() => {
     function blockCopyHotkeys(e: KeyboardEvent) {
       const key = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && (key === "c" || key === "x" || key === "a" || key === "u" || key === "s" || key === "p")) {

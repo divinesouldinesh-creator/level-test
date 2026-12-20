@@ -67,6 +67,10 @@ export function StudentDailyChallengePage() {
   const [done, setDone] = useState<DoneState | null>(null);
 
   useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [idx]);
+
+  useEffect(() => {
     if (!challengeId) return;
     void (async () => {
       setLoading(true);
